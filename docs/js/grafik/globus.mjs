@@ -17,7 +17,8 @@ uniform vec3 sun;
 uniform float polarRatio;
 uniform float meridian;
 uniform float mirror;
-uniform float nightGain;
+uniform float nightExposure;
+uniform bool moonSymbol;
 const float PI = 3.14159265359;
 
 void main() {
@@ -39,9 +40,16 @@ void main() {
   float latitude = asin(clamp(dot(normalize(point), pole), -1.0, 1.0));
   vec2 uv = vec2(fract(0.5 + (longitude - meridian) / (2.0 * PI)), 0.5 - latitude / PI);
   vec3 albedo = texture2D(surface, uv).rgb;
-  vec3 lit = albedo * (0.10 + 0.90 * max(0.0, dot(normal, sun)));
-  if (nightGain >= 0.0) {
-    float intensity = dot(lit, vec3(0.2126, 0.7152, 0.0722)) * nightGain;
+  float incidence = max(0.0, dot(normal, sun));
+  vec3 lit = albedo * (0.10 + 0.90 * incidence);
+  if (moonSymbol) {
+    // At overview size the moons are symbols. Lift the maps but retain their texture.
+    lit = mix(vec3(0.86), albedo, 0.25) * (0.72 + 0.28 * incidence);
+  }
+  if (nightExposure >= 0.0) {
+    float luminance = dot(lit, vec3(0.2126, 0.7152, 0.0722));
+    float exposure = nightExposure * (moonSymbol ? 0.80 : 1.0);
+    float intensity = 1.0 - exp(-luminance * exposure);
     lit = vec3(intensity, intensity * 0.10, intensity * 0.08);
   }
   gl_FragColor = vec4(lit, smoothstep(0.0, 0.015, discriminant));
@@ -76,7 +84,7 @@ export function createGlobeRenderer(onChange) {
   gl.enableVertexAttribArray(vertex);
   gl.vertexAttribPointer(vertex, 2, gl.FLOAT, false, 0, 0);
   const uniforms = Object.fromEntries(
-    ['pole', 'sun', 'polarRatio', 'meridian', 'mirror', 'nightGain'].map(
+    ['pole', 'sun', 'polarRatio', 'meridian', 'mirror', 'nightExposure', 'moonSymbol'].map(
       (name) => [name, gl.getUniformLocation(program, name)],
     ),
   );
@@ -107,7 +115,7 @@ export function createGlobeRenderer(onChange) {
 
   function renderSprite(id, pixels, state, system, texture) {
     const jupiter = id === 'jupiter';
-    if (sprite.width !== pixels) sprite.width = sprite.height = pixels;
+    // Keep the 512px buffer fixed: resizing before a copy can cache an empty frame in Firefox.
     gl.viewport(0, 0, pixels, pixels);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -118,7 +126,10 @@ export function createGlobeRenderer(onChange) {
     gl.uniform1f(uniforms.polarRatio, jupiter ? system.bodyPolarRatio : 1);
     gl.uniform1f(uniforms.meridian, jupiter ? system.centralMeridian.longitudeDegreesWest * Math.PI / 180 : 0);
     gl.uniform1f(uniforms.mirror, state.mirrored ? -1 : 1);
-    gl.uniform1f(uniforms.nightGain, state.night ? state.light * 0.006 : -1);
+    const brightness = (state.light - 38) / 40;
+    const exposure = 1.18 + brightness * (2.50 - 0.45 * brightness);
+    gl.uniform1f(uniforms.nightExposure, state.night ? exposure : -1);
+    gl.uniform1i(uniforms.moonSymbol, jupiter ? 0 : 1);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -142,7 +153,7 @@ export function createGlobeRenderer(onChange) {
       const canvas = surface.canvas;
       if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels;
       surface.globalCompositeOperation = 'copy';
-      surface.drawImage(sprite, 0, 0);
+      surface.drawImage(sprite, 0, 512 - pixels, pixels, pixels, 0, 0, pixels, pixels);
       if (gl.isContextLost()) return false;
       entry = { surface, pixels, night, light, mirrored, system };
       rendered.set(id, entry);

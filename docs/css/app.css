@@ -11,13 +11,14 @@
 :root[data-night] {
   --bg: #110000;
   --panel: #230505;
-  --ink: hsl(0 70% var(--night-light, 54%));
-  --accent: hsl(0 76% calc(var(--night-light, 54%) + 9%));
+  --ink: hsl(0 80% min(var(--night-light, 54%), 67%));
+  --accent: hsl(0 87% min(calc(var(--night-light, 54%) + 9%), 67%));
   scrollbar-color: var(--ink) var(--bg);
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 main { width: min(100% - 1.5rem, 76rem); margin: 0 auto; padding-block: .75rem; }
+main { padding-bottom: calc(.75rem + 100lvh - 100svh); }
 header, section { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 header { justify-content: space-between; }
 h1 { margin: 0; font-size: clamp(1.35rem, 4vw, 2rem); }

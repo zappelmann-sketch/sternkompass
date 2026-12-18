@@ -27,7 +27,7 @@ export function paint(canvas, state, system, camera, flight, globe) {
   ctx.fillRect(0, 0, width, height);
 
   const horizon = skyPoint(0, 0, camera, width, height).y;
-  const ink = state.night ? 'hsl(0 70% ' + state.light + '%)' : '#dce6fa';
+  const ink = state.night ? 'hsl(0 80% ' + Math.min(state.light, 67) + '%)' : '#dce6fa';
   ctx.globalAlpha = 1 - flight;
   if (horizon < height) {
     ctx.fillStyle = state.night ? '#100000' : '#080d15';
@@ -123,12 +123,14 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight, gl
     if (px < 0 || px > width || py < 0 || py > height) continue;
     const moonRadius = Math.max(2.4, moon.radius * scale);
     const moonTexture = globe?.(ctx, moon.id, px, py, moonRadius, state, system);
-    ctx.beginPath();
-    ctx.arc(px, py, moonRadius, 0, Math.PI * 2);
     if (!moonTexture) {
       ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.arc(px, py, moonRadius, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.beginPath();
+    ctx.arc(px, py, moonRadius + .5, 0, Math.PI * 2);
     ctx.lineWidth = 1;
     ctx.strokeStyle = '#080202';
     ctx.stroke();

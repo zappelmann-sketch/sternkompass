@@ -1,0 +1,19 @@
+# Arbeitsanweisungen und Arbeitsprotokoll der KI bleiben lokal
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+/PROGRESS.md
+
+# Lokales
+.claude/
+.codex/
+.agents/
+.mcp.json
+.vscode/
+*.local.*
+.env*
+node_modules/
+*.log
+Thumbs.db
+.DS_Store

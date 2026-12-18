@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#090d18">
+  <script>
+    // Apply the stored palette before any stylesheet or body can paint.
+    try {
+      const preferences = JSON.parse(localStorage.getItem('sternkompass.night'));
+      const root = document.documentElement;
+      if (Number.isFinite(preferences?.brightness)) {
+        const brightness = Math.max(0, Math.min(100, preferences.brightness));
+        root.dataset.brightness = brightness;
+        root.style.setProperty('--night-light', (38 + brightness * .4) + '%');
+      }
+      if (preferences?.night === true) {
+        root.setAttribute('data-night', '');
+        document.querySelector('meta[name="theme-color"]').content = '#110000';
+      }
+    } catch {
+      // Storage can be unavailable in private or restricted browser contexts.
+    }
+  </script>
+  <title>Sternkompass</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./css/app.css">
+  <script type="module" src="./js/kern/app.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Sternkompass</h1>
+      <button id="night" type="button" aria-pressed="false">Nachtmodus</button>
+    </header>
+    <p id="brightness-panel" hidden>
+      <label>Nacht-Helligkeit <input id="brightness" type="range" min="0" max="100" value="25"></label>
+      <span id="night-hint" hidden>Stelle auch die Systemhelligkeit herunter.</span>
+    </p>
+    <div id="map" aria-label="Interaktive Himmelskarte">
+      <canvas aria-hidden="true"></canvas>
+      <button id="target" type="button" aria-label="Jupiter auswählen" aria-pressed="false">●</button>
+      <p id="direction"></p>
+      <p id="status" role="status">Himmel wird berechnet …</p>
+    </div>
+    <section aria-label="Steuerung">
+      <button id="center" type="button">Jupiter zentrieren</button>
+      <button id="fly" type="button" hidden>Zu Jupiter fliegen</button>
+      <button id="back" type="button" hidden>Zurück zum Himmel</button>
+      <button id="mirror" type="button" aria-pressed="false">Bloßes Auge</button>
+      <button id="fullscreen" type="button">Vollbild</button>
+      <div id="jupiter-zoom" role="group" aria-label="Jupiter-Vergrößerung" hidden>
+        <button id="zoom-out" type="button" aria-label="Verkleinern">−</button>
+        <button id="zoom-in" type="button" aria-label="Vergrößern">+</button>
+        <button id="zoom-reset" type="button">Mondübersicht</button>
+      </div>
+      <div id="test-times" role="group" aria-label="Testzeit">
+        <span aria-hidden="true">Testzeit</span>
+        <button type="button" aria-pressed="true" data-utc="2027-01-10T01:00:00Z">A</button>
+        <button type="button" aria-pressed="false" data-utc="2027-01-10T23:30:00Z">B1</button>
+        <button type="button" aria-pressed="false" data-utc="2027-01-11T01:15:00Z">B2</button>
+        <button type="button" aria-pressed="false" data-utc="2027-01-11T04:30:00Z">B3</button>
+      </div>
+    </section>
+    <footer>Sternwarte Bochum · <time id="clock"></time> · Version 0.0.5</footer>
+  </main>
+</body>
+</html>

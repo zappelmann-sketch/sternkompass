@@ -1,0 +1,521 @@
+{
+  "beschreibung": "Unabhängige Sollwerte für Test A (konzept/spezifikation.md, Abschnitt Testplan). Erzeugt mit tests/reference/horizons-abruf.mjs, nicht von Hand ändern.",
+  "quelle": {
+    "dienst": "https://ssd.jpl.nasa.gov/api/horizons.api",
+    "ephemeriden": {
+      "jupiter": "jup365_merged",
+      "io": "jup365_merged",
+      "europa": "jup365_merged",
+      "ganymed": "jup365_merged",
+      "kallisto": "jup365_merged"
+    },
+    "abgerufen": "2026-12-18"
+  },
+  "ort": {
+    "name": "Sternwarte Bochum (öffentlicher Referenzort)",
+    "breite": 51.4270239,
+    "laenge": 7.1925852,
+    "hoehe": 154,
+    "quelle": "Breite und Länge: https://de.wikipedia.org/wiki/Sternwarte_Bochum (Vorlage Coordinate, abgerufen 2026-12-18); Höhe: EU-DEM 25 m 153,7 m und SRTM 30 m 153 m über https://api.opentopodata.org (abgerufen 2026-12-18)"
+  },
+  "einheiten": {
+    "winkel": "Grad, dezimal (RA ebenfalls in Grad, nicht in Stunden)",
+    "scheinbar": "Äquator und Frühlingspunkt des Datums; Azimut ab Nord über Ost; Höhe ohne Lichtbrechung der Atmosphäre",
+    "ost, nord": "Abstand des Mondes von der Jupitermitte in Bogensekunden, positiv nach Osten und Norden, bezogen auf den Äquator des Datums (nicht J2000)",
+    "abstand": "Winkelabstand des Mondes von der Jupitermitte in Bogensekunden, direkt von Horizons",
+    "blossesAuge": "Lage in Bogensekunden, auf die Tangentialebene um Jupiter projiziert, wie man ihn freihändig sieht: rechts (wachsender Azimut) und hoch (zum Zenit)",
+    "gespiegelt": "links und rechts vertauscht, wie im Teleskop mit Zenitspiegel",
+    "schattenAufJupiter": "Mitte des Mondschattens auf Jupiters Wolkenoberfläche, Bogensekunden wie blossesAuge; null, wenn kein Schatten zu sehen ist. Aus Horizons-Vektoren gerechnet",
+    "sonnenrichtung": "Einheitsvektor von Jupiter zur Sonne: rechts, hoch und zum Beobachter, wie blossesAuge",
+    "durchmesser": "Bogensekunden (Jupiter: Äquatordurchmesser)",
+    "sichtbarkeit": "Kennung von Horizons: * frei sichtbar, t vor der Jupiterscheibe, O hinter Jupiter, p/u teilweise/ganz im Jupiterschatten, P/U dasselbe und zugleich hinter Jupiter"
+  },
+  "zeitpunkte": [
+    {
+      "id": "A",
+      "utc": "2027-01-10T01:00:00Z",
+      "zweck": "Asymmetrisch: Kallisto allein auf einer Seite, Io, Europa und Ganymed auf der anderen. Eine Spiegelung fällt sofort auf.",
+      "koerper": {
+        "jupiter": {
+          "raAstrometrisch": 147.991418186,
+          "dekAstrometrisch": 13.964910165,
+          "raScheinbar": 148.365299923,
+          "dekScheinbar": 13.835378951,
+          "azimut": 154.03427096,
+          "hoehe": 50.034220676,
+          "helligkeit": -2.464,
+          "durchmesser": 43.67933,
+          "entfernungAE": 4.51347629419109,
+          "polPositionswinkel": 21.9638,
+          "sonnenrichtung": {
+            "rechts": -0.08941,
+            "hoch": -0.06217,
+            "zumBeobachter": 0.99405
+          }
+        },
+        "io": {
+          "raAstrometrisch": 147.976254632,
+          "dekAstrometrisch": 13.970542174,
+          "raScheinbar": 148.350154401,
+          "dekScheinbar": 13.841032488,
+          "azimut": 154.053770957,
+          "hoehe": 50.043779518,
+          "helligkeit": 5.48,
+          "durchmesser": 1.117075,
+          "entfernungAE": 4.51602054843262,
+          "ost": -52.942,
+          "nord": 20.353,
+          "sichtbarkeit": "*",
+          "abstand": 56.7188,
+          "blossesAuge": {
+            "rechts": 45.1,
+            "hoch": 34.4
+          },
+          "gespiegelt": {
+            "rechts": -45.1,
+            "hoch": 34.4
+          },
+          "schattenAufJupiter": null
+        },
+        "europa": {
+          "raAstrometrisch": 147.941237033,
+          "dekAstrometrisch": 13.984734069,
+          "raScheinbar": 148.315180283,
+          "dekScheinbar": 13.855274062,
+          "azimut": 154.098306004,
+          "hoehe": 50.066981756,
+          "helligkeit": 5.644,
+          "durchmesser": 0.955066,
+          "entfernungAE": 4.51174255486385,
+          "ost": -175.196,
+          "nord": 71.622,
+          "sichtbarkeit": "*",
+          "abstand": 189.2636,
+          "blossesAuge": {
+            "rechts": 148,
+            "hoch": 118
+          },
+          "gespiegelt": {
+            "rechts": -148,
+            "hoch": 118
+          },
+          "schattenAufJupiter": null
+        },
+        "ganymed": {
+          "raAstrometrisch": 147.913092349,
+          "dekAstrometrisch": 13.995291481,
+          "raScheinbar": 148.287069268,
+          "dekScheinbar": 13.865871489,
+          "azimut": 154.134497848,
+          "hoehe": 50.084805733,
+          "helligkeit": 4.998,
+          "durchmesser": 1.606473,
+          "entfernungAE": 4.51658520440075,
+          "ost": -273.459,
+          "nord": 109.773,
+          "sichtbarkeit": "*",
+          "abstand": 294.6529,
+          "blossesAuge": {
+            "rechts": 231.5,
+            "hoch": 182.3
+          },
+          "gespiegelt": {
+            "rechts": -231.5,
+            "hoch": 182.3
+          },
+          "schattenAufJupiter": null
+        },
+        "kallisto": {
+          "raAstrometrisch": 148.145169186,
+          "dekAstrometrisch": 13.905708439,
+          "raScheinbar": 148.518865229,
+          "dekScheinbar": 13.77595959,
+          "azimut": 153.837830899,
+          "hoehe": 49.935144756,
+          "helligkeit": 6.241,
+          "durchmesser": 1.472671,
+          "entfernungAE": 4.51330789076014,
+          "ost": 536.796,
+          "nord": -213.91,
+          "sichtbarkeit": "*",
+          "abstand": 577.9103,
+          "blossesAuge": {
+            "rechts": -455.2,
+            "hoch": -356.1
+          },
+          "gespiegelt": {
+            "rechts": 455.2,
+            "hoch": -356.1
+          },
+          "schattenAufJupiter": null
+        }
+      }
+    },
+    {
+      "id": "B1",
+      "utc": "2027-01-10T23:30:00Z",
+      "zweck": "Kurz vor dem Io-Durchgang: Io steht östlich von Jupiter.",
+      "koerper": {
+        "jupiter": {
+          "raAstrometrisch": 147.912748818,
+          "dekAstrometrisch": 13.995935997,
+          "raScheinbar": 148.286812297,
+          "dekScheinbar": 13.866488371,
+          "azimut": 126.523549676,
+          "hoehe": 41.468304923,
+          "helligkeit": -2.469,
+          "durchmesser": 43.76243,
+          "entfernungAE": 4.50490556961097,
+          "polPositionswinkel": 21.9458,
+          "sonnenrichtung": {
+            "rechts": -0.06899,
+            "hoch": -0.08072,
+            "zumBeobachter": 0.99435
+          }
+        },
+        "io": {
+          "raAstrometrisch": 147.921813222,
+          "dekAstrometrisch": 13.992704823,
+          "raScheinbar": 148.295866121,
+          "dekScheinbar": 13.863244287,
+          "azimut": 126.515737151,
+          "hoehe": 41.460989574,
+          "helligkeit": 5.467,
+          "durchmesser": 1.120505,
+          "entfernungAE": 4.5021963998829,
+          "ost": 31.644,
+          "nord": -11.679,
+          "sichtbarkeit": "*",
+          "abstand": 33.7304,
+          "blossesAuge": {
+            "rechts": -21.1,
+            "hoch": -26.3
+          },
+          "gespiegelt": {
+            "rechts": 21.1,
+            "hoch": -26.3
+          },
+          "schattenAufJupiter": {
+            "rechts": -12.87,
+            "hoch": -16.73
+          }
+        },
+        "europa": {
+          "raAstrometrisch": 147.897009603,
+          "dekAstrometrisch": 14.001082742,
+          "raScheinbar": 148.271090747,
+          "dekScheinbar": 13.871657568,
+          "azimut": 126.537438346,
+          "hoehe": 41.480609357,
+          "helligkeit": 5.643,
+          "durchmesser": 0.955612,
+          "entfernungAE": 4.50916531131038,
+          "ost": -54.948,
+          "nord": 18.609,
+          "sichtbarkeit": "*",
+          "abstand": 58.0132,
+          "blossesAuge": {
+            "rechts": 37.5,
+            "hoch": 44.3
+          },
+          "gespiegelt": {
+            "rechts": -37.5,
+            "hoch": 44.3
+          },
+          "schattenAufJupiter": null
+        },
+        "ganymed": {
+          "raAstrometrisch": 147.886762544,
+          "dekAstrometrisch": 14.005437952,
+          "raScheinbar": 148.260856734,
+          "dekScheinbar": 13.87602734,
+          "azimut": 126.54578913,
+          "hoehe": 41.489479127,
+          "helligkeit": 4.994,
+          "durchmesser": 1.608192,
+          "entfernungAE": 4.51175734348462,
+          "ost": -90.717,
+          "nord": 34.34,
+          "sichtbarkeit": "*",
+          "abstand": 96.9973,
+          "blossesAuge": {
+            "rechts": 60,
+            "hoch": 76.2
+          },
+          "gespiegelt": {
+            "rechts": -60,
+            "hoch": 76.2
+          },
+          "schattenAufJupiter": null
+        },
+        "kallisto": {
+          "raAstrometrisch": 148.056682688,
+          "dekAstrometrisch": 13.941177346,
+          "raScheinbar": 148.430573118,
+          "dekScheinbar": 13.811525324,
+          "azimut": 126.402022946,
+          "hoehe": 41.349149487,
+          "helligkeit": 6.226,
+          "durchmesser": 1.476895,
+          "entfernungAE": 4.50040043191025,
+          "ost": 502.456,
+          "nord": -197.867,
+          "sichtbarkeit": "*",
+          "abstand": 540.0679,
+          "blossesAuge": {
+            "rechts": -328.4,
+            "hoch": -428.7
+          },
+          "gespiegelt": {
+            "rechts": 328.4,
+            "hoch": -428.7
+          },
+          "schattenAufJupiter": null
+        }
+      }
+    },
+    {
+      "id": "B2",
+      "utc": "2027-01-11T01:15:00Z",
+      "zweck": "Während des Durchgangs: Io steht vor der Jupiterscheibe.",
+      "koerper": {
+        "jupiter": {
+          "raAstrometrisch": 147.906383039,
+          "dekAstrometrisch": 13.998395496,
+          "raScheinbar": 148.280472252,
+          "dekScheinbar": 13.868960711,
+          "azimut": 161.193091475,
+          "hoehe": 51.214453284,
+          "helligkeit": -2.469,
+          "durchmesser": 43.76887,
+          "entfernungAE": 4.50424285153916,
+          "polPositionswinkel": 21.9443,
+          "sonnenrichtung": {
+            "rechts": -0.09145,
+            "hoch": -0.05355,
+            "zumBeobachter": 0.99437
+          }
+        },
+        "io": {
+          "raAstrometrisch": 147.90663033,
+          "dekAstrometrisch": 13.998610421,
+          "raScheinbar": 148.280719719,
+          "dekScheinbar": 13.869175265,
+          "azimut": 161.192645327,
+          "hoehe": 51.214613446,
+          "helligkeit": 5.466,
+          "durchmesser": 1.120695,
+          "entfernungAE": 4.50143497205777,
+          "ost": 0.865,
+          "nord": 0.772,
+          "sichtbarkeit": "t",
+          "abstand": 1.1596,
+          "blossesAuge": {
+            "rechts": -1,
+            "hoch": 0.6
+          },
+          "gespiegelt": {
+            "rechts": 1,
+            "hoch": 0.6
+          },
+          "schattenAufJupiter": {
+            "rechts": 9.09,
+            "hoch": 6.49
+          }
+        },
+        "europa": {
+          "raAstrometrisch": 147.897560431,
+          "dekAstrometrisch": 14.000836042,
+          "raScheinbar": 148.27165886,
+          "dekScheinbar": 13.871413872,
+          "azimut": 161.205645175,
+          "hoehe": 51.21862431,
+          "helligkeit": 5.643,
+          "durchmesser": 0.955725,
+          "entfernungAE": 4.50863224824749,
+          "ost": -30.803,
+          "nord": 8.831,
+          "sichtbarkeit": "u",
+          "abstand": 32.0441,
+          "blossesAuge": {
+            "rechts": 28.3,
+            "hoch": 15
+          },
+          "gespiegelt": {
+            "rechts": -28.3,
+            "hoch": 15
+          },
+          "schattenAufJupiter": null
+        },
+        "ganymed": {
+          "raAstrometrisch": 147.885746222,
+          "dekAstrometrisch": 14.005790829,
+          "raScheinbar": 148.259859584,
+          "dekScheinbar": 13.876385456,
+          "azimut": 161.221897876,
+          "hoehe": 51.225857623,
+          "helligkeit": 4.993,
+          "durchmesser": 1.608385,
+          "entfernungAE": 4.51121632886135,
+          "ost": -72.042,
+          "nord": 26.729,
+          "sichtbarkeit": "*",
+          "abstand": 76.8399,
+          "blossesAuge": {
+            "rechts": 64.9,
+            "hoch": 41.1
+          },
+          "gespiegelt": {
+            "rechts": -64.9,
+            "hoch": 41.1
+          },
+          "schattenAufJupiter": null
+        },
+        "kallisto": {
+          "raAstrometrisch": 148.048775924,
+          "dekAstrometrisch": 13.944279488,
+          "raScheinbar": 148.422694066,
+          "dekScheinbar": 13.814642412,
+          "azimut": 160.995683314,
+          "hoehe": 51.132591516,
+          "helligkeit": 6.225,
+          "durchmesser": 1.477218,
+          "entfernungAE": 4.49941694263012,
+          "ost": 497.072,
+          "nord": -195.546,
+          "sichtbarkeit": "*",
+          "abstand": 534.2064,
+          "blossesAuge": {
+            "rechts": -446,
+            "hoch": -294.1
+          },
+          "gespiegelt": {
+            "rechts": 446,
+            "hoch": -294.1
+          },
+          "schattenAufJupiter": null
+        }
+      }
+    },
+    {
+      "id": "B3",
+      "utc": "2027-01-11T04:30:00Z",
+      "zweck": "Einige Stunden danach: Io steht westlich von Jupiter und hat die Seite gewechselt.",
+      "koerper": {
+        "jupiter": {
+          "raAstrometrisch": 147.89451002,
+          "dekAstrometrisch": 14.00293074,
+          "raScheinbar": 148.268616047,
+          "dekScheinbar": 13.873520502,
+          "azimut": 231.863835449,
+          "hoehe": 42.190186247,
+          "helligkeit": -2.47,
+          "durchmesser": 43.78067,
+          "entfernungAE": 4.50302955396936,
+          "polPositionswinkel": 21.9416,
+          "sonnenrichtung": {
+            "rechts": -0.10328,
+            "hoch": 0.02186,
+            "zumBeobachter": 0.99441
+          }
+        },
+        "io": {
+          "raAstrometrisch": 147.878783483,
+          "dekAstrometrisch": 14.00933146,
+          "raScheinbar": 148.252909078,
+          "dekScheinbar": 13.879943603,
+          "azimut": 231.885975636,
+          "hoehe": 42.188025073,
+          "helligkeit": 5.465,
+          "durchmesser": 1.120918,
+          "entfernungAE": 4.50053741562645,
+          "ost": -54.896,
+          "nord": 23.123,
+          "sichtbarkeit": "*",
+          "abstand": 59.5661,
+          "blossesAuge": {
+            "rechts": 59.1,
+            "hoch": -7.8
+          },
+          "gespiegelt": {
+            "rechts": -59.1,
+            "hoch": -7.8
+          },
+          "schattenAufJupiter": null
+        },
+        "europa": {
+          "raAstrometrisch": 147.898846389,
+          "dekAstrometrisch": 14.000268923,
+          "raScheinbar": 148.272945644,
+          "dekScheinbar": 13.870852568,
+          "azimut": 231.85712043,
+          "hoehe": 42.190006926,
+          "helligkeit": 5.642,
+          "durchmesser": 0.955973,
+          "entfernungAE": 4.50745999011965,
+          "ost": 15.132,
+          "nord": -9.605,
+          "sichtbarkeit": "O",
+          "abstand": 17.9227,
+          "blossesAuge": {
+            "rechts": -17.9,
+            "hoch": -0.6
+          },
+          "gespiegelt": {
+            "rechts": 17.9,
+            "hoch": -0.6
+          },
+          "schattenAufJupiter": null
+        },
+        "ganymed": {
+          "raAstrometrisch": 147.884018546,
+          "dekAstrometrisch": 14.006339372,
+          "raScheinbar": 148.258136302,
+          "dekScheinbar": 13.876944114,
+          "azimut": 231.878019909,
+          "hoehe": 42.188000841,
+          "helligkeit": 4.992,
+          "durchmesser": 1.608764,
+          "entfernungAE": 4.51015332195592,
+          "ost": -36.626,
+          "nord": 12.325,
+          "sichtbarkeit": "u",
+          "abstand": 38.6443,
+          "blossesAuge": {
+            "rechts": 37.8,
+            "hoch": -7.9
+          },
+          "gespiegelt": {
+            "rechts": -37.8,
+            "hoch": -7.9
+          },
+          "schattenAufJupiter": null
+        },
+        "kallisto": {
+          "raAstrometrisch": 148.033754246,
+          "dekAstrometrisch": 13.950117003,
+          "raScheinbar": 148.407693233,
+          "dekScheinbar": 13.82050881,
+          "azimut": 231.6703425,
+          "hoehe": 42.212528763,
+          "helligkeit": 6.223,
+          "durchmesser": 1.477809,
+          "entfernungAE": 4.49761775161218,
+          "ost": 486.072,
+          "nord": -190.842,
+          "sichtbarkeit": "*",
+          "abstand": 522.2455,
+          "blossesAuge": {
+            "rechts": -515.9,
+            "hoch": 81
+          },
+          "gespiegelt": {
+            "rechts": 515.9,
+            "hoch": 81
+          },
+          "schattenAufJupiter": null
+        }
+      }
+    }
+  ]
+}

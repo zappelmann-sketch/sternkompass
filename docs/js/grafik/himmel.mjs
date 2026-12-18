@@ -1,0 +1,140 @@
+import { angularDifference } from '../himmel/jupiter.mjs';
+
+const NAMES = { io: 'Io', europa: 'Europa', ganymed: 'Ganymed', kallisto: 'Kallisto' };
+
+export function skyPoint(azimuth, altitude, camera, width, height, mirrored = false) {
+  const scale = width / 72;
+  return {
+    x: width / 2 + angularDifference(azimuth, camera.azimuth) * scale * (mirrored ? -1 : 1),
+    y: height / 2 - (altitude - camera.altitude) * scale,
+  };
+}
+
+export function paint(canvas, state, system, camera, flight) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, state.night ? '#0d0000' : '#080d1a');
+  sky.addColorStop(1, state.night ? '#200303' : '#1a2640');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+
+  const horizon = skyPoint(0, 0, camera, width, height).y;
+  const ink = state.night ? 'hsl(0 70% ' + state.light + '%)' : '#dce6fa';
+  ctx.globalAlpha = 1 - flight;
+  if (horizon < height) {
+    ctx.fillStyle = state.night ? '#100000' : '#080d15';
+    ctx.fillRect(0, horizon, width, height - horizon);
+  }
+  ctx.strokeStyle = ink;
+  ctx.globalAlpha = .19 * (1 - flight);
+  ctx.beginPath();
+  for (let altitude = 0; altitude < 90; altitude += 15) {
+    const { y } = skyPoint(0, altitude, camera, width, height);
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+  }
+  for (let azimuth = 0; azimuth < 360; azimuth += 15) {
+    const { x } = skyPoint(azimuth, 0, camera, width, height, state.mirrored);
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, Math.min(height, horizon));
+  }
+  ctx.stroke();
+
+  const target = skyPoint(system.azimuth, system.altitude, camera, width, height, state.mirrored);
+  if (flight > 0) {
+    ctx.globalAlpha = flight;
+    paintJupiter(ctx, target, width, height, system, state, ink, flight);
+  }
+  ctx.globalAlpha = 1;
+  return target;
+}
+
+function paintJupiter(ctx, center, width, height, system, state, ink, flight) {
+  const margin = Math.min(42, width * .15);
+  const maxOffset = Math.max(130, ...system.moons.map((moon) => Math.abs(moon.right)));
+  const maxRise = Math.max(25, ...system.moons.map((moon) => Math.abs(moon.up)));
+  const overviewScale = Math.min((width / 2 - margin) / maxOffset, (height / 2 - 112) / maxRise);
+  const scale = overviewScale * state.zoom * flight;
+  const radius = system.diameter * scale / 2;
+  const polar = radius * system.polarRatio;
+  const mirror = state.mirrored ? -1 : 1;
+  const tilt = mirror * system.poleTiltDegrees * Math.PI / 180;
+  const cosTilt = Math.cos(tilt);
+  const sinTilt = Math.sin(tilt);
+  ctx.save();
+  ctx.translate(center.x, center.y);
+  ctx.rotate(tilt);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, radius, polar, 0, 0, Math.PI * 2);
+  ctx.clip();
+  const bands = ctx.createLinearGradient(0, -polar, 0, polar);
+  const colors = state.night
+    ? ['#481010', '#711919', '#461010', '#8a2323', '#5a1414', '#801d1d', '#390909']
+    : ['#80685e', '#e4c6a9', '#ad765a', '#f0d7b6', '#925e46', '#d2a88f', '#7d6660'];
+  colors.forEach((color, index) => bands.addColorStop(index / (colors.length - 1), color));
+  ctx.fillStyle = bands;
+  ctx.fillRect(-radius, -polar, radius * 2, polar * 2);
+  const sunX = system.sunDirection.right * mirror * radius;
+  const sunY = -system.sunDirection.up * radius;
+  const shade = ctx.createRadialGradient(
+    sunX * cosTilt + sunY * sinTilt, -sunX * sinTilt + sunY * cosTilt, 0, 0, 0, radius,
+  );
+  shade.addColorStop(.4, 'transparent');
+  shade.addColorStop(1, '#0009');
+  ctx.fillStyle = shade;
+  ctx.fillRect(-radius, -polar, radius * 2, polar * 2);
+  ctx.fillStyle = '#090000';
+  for (const { shadow } of system.moons) {
+    if (!shadow || shadow.radius <= 0) continue;
+    const x = shadow.right * scale * mirror;
+    const y = -shadow.up * scale;
+    ctx.beginPath();
+    ctx.arc(x * cosTilt + y * sinTilt, -x * sinTilt + y * cosTilt, shadow.radius * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  if (flight < .55) return;
+  const labels = [];
+  for (const moon of system.moons) {
+    const x = moon.right * scale * mirror;
+    const y = -moon.up * scale;
+    const equatorial = x * cosTilt + y * sinTilt;
+    const axial = -x * sinTilt + y * cosTilt;
+    const occulted = moon.behind && Math.hypot(equatorial / radius, axial / polar) < 1;
+    if (occulted || moon.eclipsed) continue;
+    const px = center.x + x;
+    const py = center.y + y;
+    if (px < 0 || px > width || py < 0 || py > height) continue;
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    labels.push({ x: px, y: py, name: NAMES[moon.id] });
+  }
+  if (flight < 1 || labels.length === 0) return;
+  const below = Math.max(...labels.map(({ y }) => y)) + 18;
+  const above = Math.min(...labels.map(({ y }) => y)) - 10;
+  const placeBelow = below + (labels.length - 1) * 17 < height - 42;
+  ctx.font = '13px system-ui';
+  ctx.textAlign = 'center';
+  labels.sort((a, b) => a.x - b.x);
+  const rowEnds = [];
+  for (const label of labels) {
+    const half = ctx.measureText(label.name).width / 2 + 4;
+    const x = Math.max(half, Math.min(width - half, label.x));
+    const row = rowEnds.findIndex((end) => end < x - half);
+    const slot = row < 0 ? rowEnds.length : row;
+    rowEnds[slot] = x + half;
+    const y = placeBelow ? below + slot * 17 : above - slot * 17;
+    if (y > 36 && y < height - 42) ctx.fillText(label.name, x, y);
+  }
+}

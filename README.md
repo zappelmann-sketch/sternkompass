@@ -50,6 +50,7 @@ Alle Positionen werden im Browser berechnet. Der eigene Standort verlässt das G
 ## Quellen
 
 - Berechnung der Positionen: [Astronomy Engine](https://github.com/cosinekitty/astronomy) von Don Cross, MIT-Lizenz ([Lizenztext](docs/vendor/astronomy.LICENSE))
+- Oberflächen von Jupiter, Io, Europa, Ganymed und Kallisto: Karten aus Aufnahmen von Voyager und Galileo, [JPL Solar System Simulator](https://maps.jpl.nasa.gov/tmaps/jupiter.html), Courtesy NASA/JPL-Caltech. Jupiter und Io: Seal, JPL/Caltech, Io auf Grundlage der Karte von Caltech/JPL/USGS; Europa, Ganymed und Kallisto: Caltech/JPL/USGS. Nutzung nach der [JPL Image Use Policy](https://www.jpl.nasa.gov/jpl-image-use-policy/), Einzelnachweise in [LIZENZ.md](docs/daten/mission-v1/LIZENZ.md)
 - Referenzwerte: [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/), NASA/JPL
 - Koordinaten des Referenzorts: [Sternwarte Bochum](https://de.wikipedia.org/wiki/Sternwarte_Bochum), Wikipedia
 

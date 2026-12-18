@@ -35,6 +35,7 @@
       <h1>Sternkompass</h1>
       <button id="night" type="button" aria-pressed="false">Nachtmodus</button>
     </header>
+    <p id="update-notice" hidden role="status">Neue Fassung verfügbar. <button id="apply-update" type="button">Übernehmen</button></p>
     <p id="brightness-panel" hidden>
       <label>Nacht-Helligkeit <input id="brightness" type="range" min="0" max="100" value="25"></label>
       <span id="night-hint" hidden>Stelle auch die Systemhelligkeit herunter.</span>
@@ -50,6 +51,7 @@
       <button id="fly" type="button" hidden>Zu Jupiter fliegen</button>
       <button id="back" type="button" hidden>Zurück zum Himmel</button>
       <button id="mirror" type="button" aria-pressed="false">Bloßes Auge</button>
+      <button id="wake" type="button" aria-pressed="false">Display wach halten</button>
       <button id="fullscreen" type="button">Vollbild</button>
       <div id="jupiter-zoom" role="group" aria-label="Jupiter-Vergrößerung" hidden>
         <button id="zoom-out" type="button" aria-label="Verkleinern">−</button>
@@ -64,7 +66,21 @@
         <button type="button" aria-pressed="false" data-utc="2027-01-11T04:30:00Z">B3</button>
       </div>
     </section>
-    <footer>Sternwarte Bochum · <time id="clock"></time> · Version 0.0.5</footer>
+    <p id="map-era" hidden>Historische Missionstexturen. Die Lage einzelner Wolkenmerkmale und die Drehlage der Mondtexturen sind illustrativ.</p>
+    <details>
+      <summary>Bildnachweise</summary>
+      <ul>
+        <li>Jupiter (Voyager) und Io (Voyager/Galileo) · Seal, JPL/Caltech, Io mit Caltech/JPL/USGS-Karte. Courtesy NASA/JPL-Caltech.</li>
+        <li>Europa, Ganymed und Kallisto (Voyager) · Caltech/JPL/USGS. Courtesy NASA/JPL-Caltech.</li>
+      </ul>
+      <p>Quelle: JPL Solar System Simulator. Originaldateien: jup0vss1.jpg (Jupiter), jup1vss2.jpg (Io), jup2vss2.jpg (Europa), jup3vss2.jpg (Ganymed), jup4vss2.jpg (Kallisto). Abruf am 18.12.2026.</p>
+      <p>Nutzung nach der JPL Image Use Policy mit Bildnachweis. Die Karten wurden als mobile JPEGs mit 720 × 360 Pixeln (Jupiter) und 512 × 256 Pixeln (Monde) gespeichert. Metadaten wurden entfernt.</p>
+      <p class="credit-links">
+        <a href="https://maps.jpl.nasa.gov/tmaps/jupiter.html">Originalkarten bei JPL</a>
+        <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
+      </p>
+    </details>
+    <footer>Sternwarte Bochum · <time id="clock"></time> · Version 0.0.6</footer>
   </main>
 </body>
 </html>

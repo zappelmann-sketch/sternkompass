@@ -1,5 +1,7 @@
 import { angularDifference, jupiterAt } from '../himmel/jupiter.mjs';
 import { paint } from '../grafik/himmel.mjs';
+import { createGlobeRenderer } from '../grafik/globus.mjs';
+import { setupUpdates, setupWakeLock } from './plattform.mjs';
 
 const element = (id) => document.getElementById(id);
 const map = element('map');
@@ -29,6 +31,11 @@ let earthCamera;
 let progress = 0;
 let moving = false;
 let gesture;
+let pinch;
+let reloadReady = false;
+let applyingUpdate = false;
+const touchPoints = new Map();
+const globe = createGlobeRenderer(render);
 let lastTap = -Infinity;
 let hintShown = state.night;
 
@@ -37,7 +44,7 @@ function initialCamera() {
 }
 
 function render() {
-  const point = paint(canvas, state, system, camera, progress);
+  const point = paint(canvas, state, system, camera, progress, globe);
   const onScreen = point.x >= 0 && point.x <= canvas.clientWidth && point.y >= 0 && point.y <= canvas.clientHeight;
   const sky = state.view === 'sky';
   target.style.left = point.x + 'px';
@@ -49,6 +56,8 @@ function render() {
   element('back').hidden = sky;
   element('jupiter-zoom').hidden = sky || moving;
   zoomOut.disabled = state.zoom === 1;
+  element('map-era').hidden = sky || moving || !point.textured;
+  element('apply-update').disabled = moving || applyingUpdate;
   zoomIn.disabled = state.zoom === MAX_ZOOM;
   zoomReset.disabled = state.zoom === 1;
   for (const button of timeButtons) {
@@ -58,7 +67,7 @@ function render() {
   for (const id of ['center', 'fly', 'back']) element(id).disabled = moving;
   element('direction').textContent = sky
     ? 'Azimut ' + Math.round(camera.azimuth) + '° · Höhe ' + Math.round(camera.altitude) + '°'
-    : 'Jupiter · ' + state.zoom + '×';
+    : 'Jupiter · ' + state.zoom.toLocaleString('de', { maximumFractionDigits: 1 }) + '×';
   element('status').textContent = moving ? (sky ? 'Rückflug zum Erdhimmel' : 'Flug zu Jupiter')
     : !sky ? (state.zoom > 1 ? 'Monde können außerhalb des Bildausschnitts liegen' : 'Mondübersicht zur gewählten UTC-Zeit')
     : state.selected ? 'Jupiter ausgewählt · Doppeltipp zum Flug'
@@ -69,7 +78,9 @@ function render() {
 }
 
 function fly(toJupiter) {
-  if (moving || toJupiter === (state.view === 'jupiter')) return;
+  if (moving || applyingUpdate || toJupiter === (state.view === 'jupiter')) return;
+  touchPoints.clear();
+  pinch = undefined;
   const start = { ...camera };
   if (toJupiter) {
     earthCamera = start;
@@ -94,17 +105,37 @@ function fly(toJupiter) {
     };
     moving = fraction < 1;
     render();
-    if (moving) requestAnimationFrame(frame);
+    if (!moving && reloadReady) location.reload();
+    else if (moving) requestAnimationFrame(frame);
     else (toJupiter ? element('back') : target.hidden ? element('center') : target).focus();
   }
   requestAnimationFrame(frame);
 }
 
 map.addEventListener('pointerdown', (event) => {
+  if (!moving && state.view === 'jupiter' && event.pointerType === 'touch') {
+    map.setPointerCapture(event.pointerId);
+    touchPoints.set(event.pointerId, [event.clientX, event.clientY]);
+    if (touchPoints.size === 2) {
+      const distance = pinchDistance();
+      pinch = distance > 0 ? { distance, zoom: state.zoom } : undefined;
+    }
+    return;
+  }
   if (moving || state.view !== 'sky' || !event.isPrimary || event.button !== 0) return;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, camera: { ...camera }, dragged: false };
 });
+function pinchDistance() {
+  const [[ax, ay], [bx, by]] = touchPoints.values();
+  return Math.hypot(ax - bx, ay - by);
+}
+
 map.addEventListener('pointermove', (event) => {
+  if (touchPoints.has(event.pointerId)) {
+    touchPoints.set(event.pointerId, [event.clientX, event.clientY]);
+    if (pinch && touchPoints.size === 2) setZoom(pinch.zoom * pinchDistance() / pinch.distance);
+    return;
+  }
   if (!gesture || gesture.id !== event.pointerId) return;
   const dx = event.clientX - gesture.x;
   const dy = event.clientY - gesture.y;
@@ -117,8 +148,12 @@ map.addEventListener('pointermove', (event) => {
   lastTap = -Infinity;
   render();
 });
-for (const name of ['pointerup', 'pointercancel', 'pointerleave']) {
+for (const name of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) {
   map.addEventListener(name, (event) => {
+    if (touchPoints.delete(event.pointerId)) {
+      const distance = touchPoints.size === 2 ? pinchDistance() : 0;
+      pinch = distance > 0 ? { distance, zoom: state.zoom } : undefined;
+    }
     if (gesture?.id === event.pointerId) gesture = undefined;
   });
 }
@@ -136,7 +171,9 @@ target.addEventListener('click', (event) => {
 element('fly').addEventListener('click', () => fly(true));
 element('back').addEventListener('click', () => fly(false));
 function setZoom(value) {
-  state.zoom = Math.max(1, Math.min(MAX_ZOOM, value));
+  const zoom = Math.max(1, Math.min(MAX_ZOOM, value));
+  if (zoom === state.zoom) return;
+  state.zoom = zoom;
   render();
 }
 zoomOut.addEventListener('click', () => setZoom(state.zoom / 2));
@@ -216,8 +253,12 @@ for (const button of timeButtons) {
 applyNight();
 new ResizeObserver(render).observe(map);
 render();
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {
-    element('status').textContent = 'Offline-Speicherung ist hier nicht verfügbar.';
-  });
-}
+setupWakeLock(element('wake'));
+const updateButton = element('apply-update');
+void setupUpdates(element('update-notice'), updateButton, () => {
+  reloadReady = true;
+  if (!moving) location.reload();
+}, (pending) => {
+  applyingUpdate = pending;
+  render();
+});

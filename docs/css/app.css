@@ -13,6 +13,7 @@
   --panel: #230505;
   --ink: hsl(0 70% var(--night-light, 54%));
   --accent: hsl(0 76% calc(var(--night-light, 54%) + 9%));
+  scrollbar-color: var(--ink) var(--bg);
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -103,4 +104,18 @@ footer { margin-top: .75rem; font-size: .875rem; }
   border: 1px solid var(--ink);
   border-radius: 50%;
   background: var(--accent);
+}
+
+summary { min-height: 44px; padding-block: .65rem; cursor: pointer; }
+a { color: var(--accent); }
+#map-era, details { font-size: .875rem; }
+#update-notice { padding: .5rem; border: 1px solid var(--panel); border-radius: .6rem; }
+:root[data-night] a, :root[data-night] a:visited { color: var(--accent); }
+
+.credit-links { display: flex; flex-wrap: wrap; gap: .5rem; }
+.credit-links a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+:root[data-night] .credit-links { display: none; }
+@supports not (scrollbar-color: red black) {
+  :root[data-night]::-webkit-scrollbar { background: var(--bg); }
+  :root[data-night]::-webkit-scrollbar-thumb { background: var(--ink); }
 }

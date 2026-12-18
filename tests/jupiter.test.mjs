@@ -9,28 +9,34 @@ for (const { id, utc, koerper } of ref.zeitpunkte) {
   test('Astronomy Engine gegen Horizons · ' + id, () => {
     const actual = jupiterAt(new Date(utc));
     const expected = koerper.jupiter;
+    assert.equal(actual.centralMeridian.system, 'III');
+    const meridianError = Math.abs(angularDifference(
+      actual.centralMeridian.longitudeDegreesWest, expected.zentralmeridian.systemIII,
+    ));
+    assert.ok(meridianError <= .1, 'System-III-Zentralmeridian: ' + meridianError + '°');
+    const sun = expected.sonnenrichtung;
+    assert.ok(Math.hypot(
+      actual.sunDirection.right - sun.rechts,
+      actual.sunDirection.up - sun.hoch,
+      actual.sunDirection.toward - sun.zumBeobachter,
+    ) <= .0002, 'Sonnenrichtung');
     const az = angularDifference(actual.azimuth, expected.azimut) * Math.cos(expected.hoehe * Math.PI / 180);
     const jupiterError = Math.hypot(az, actual.altitude - expected.hoehe) * 3600;
     assert.ok(jupiterError <= 10, 'Jupiter: ' + jupiterError + '″');
     for (const moon of actual.moons) {
       const reference = koerper[moon.id];
       const target = reference.blossesAuge;
+      const shadow = reference.schattenAufJupiter;
+      if (shadow === null) {
+        assert.equal(moon.shadow, null, moon.id + ': kein Mondschatten');
+      } else {
+        assert.ok(moon.shadow?.radius > 0, moon.id + ': sichtbarer Kernschatten');
+        const offset = Math.hypot(moon.shadow.right - shadow.rechts, moon.shadow.up - shadow.hoch);
+        assert.ok(offset <= .05, moon.id + ': Schattenmitte ' + offset + '″');
+      }
       assert.equal(moon.eclipsed, /^[uU]/.test(reference.sichtbarkeit), moon.id + ': Kernschatten');
       const error = Math.hypot(moon.right - target.rechts, moon.up - target.hoch);
       assert.ok(error <= 1, moon.id + ': ' + error + '″');
     }
   });
 }
-
-
-
-test('Io wirft bei B2 einen eigenen Schatten auf die sichtbare Jupiterscheibe', () => {
-  const b2 = ref.zeitpunkte.find(({ id }) => id === 'B2');
-  const scene = jupiterAt(new Date(b2.utc));
-  assert.deepEqual(scene.moons.filter(({ shadow }) => shadow).map(({ id }) => id), ['io']);
-  const io = scene.moons.find(({ id }) => id === 'io');
-  assert.ok(io.shadow.radius > 0);
-  assert.ok(Math.hypot(io.shadow.right, io.shadow.up) < scene.diameter / 2);
-  assert.ok(io.shadow.right > io.right && scene.sunDirection.right < 0);
-  assert.ok(Math.abs(Math.hypot(...Object.values(scene.sunDirection)) - 1) < 1e-12);
-});

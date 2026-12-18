@@ -10,7 +10,7 @@ export function skyPoint(azimuth, altitude, camera, width, height, mirrored = fa
   };
 }
 
-export function paint(canvas, state, system, camera, flight) {
+export function paint(canvas, state, system, camera, flight, globe) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -49,15 +49,16 @@ export function paint(canvas, state, system, camera, flight) {
   ctx.stroke();
 
   const target = skyPoint(system.azimuth, system.altitude, camera, width, height, state.mirrored);
+  let textured = false;
   if (flight > 0) {
     ctx.globalAlpha = flight;
-    paintJupiter(ctx, target, width, height, system, state, ink, flight);
+    textured = paintJupiter(ctx, target, width, height, system, state, ink, flight, globe);
   }
   ctx.globalAlpha = 1;
-  return target;
+  return { ...target, textured };
 }
 
-function paintJupiter(ctx, center, width, height, system, state, ink, flight) {
+function paintJupiter(ctx, center, width, height, system, state, ink, flight, globe) {
   const margin = Math.min(42, width * .15);
   const maxOffset = Math.max(130, ...system.moons.map((moon) => Math.abs(moon.right)));
   const maxRise = Math.max(25, ...system.moons.map((moon) => Math.abs(moon.up)));
@@ -75,22 +76,28 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight) {
   ctx.beginPath();
   ctx.ellipse(0, 0, radius, polar, 0, 0, Math.PI * 2);
   ctx.clip();
-  const bands = ctx.createLinearGradient(0, -polar, 0, polar);
-  const colors = state.night
-    ? ['#481010', '#711919', '#461010', '#8a2323', '#5a1414', '#801d1d', '#390909']
-    : ['#80685e', '#e4c6a9', '#ad765a', '#f0d7b6', '#925e46', '#d2a88f', '#7d6660'];
-  colors.forEach((color, index) => bands.addColorStop(index / (colors.length - 1), color));
-  ctx.fillStyle = bands;
-  ctx.fillRect(-radius, -polar, radius * 2, polar * 2);
-  const sunX = system.sunDirection.right * mirror * radius;
-  const sunY = -system.sunDirection.up * radius;
-  const shade = ctx.createRadialGradient(
-    sunX * cosTilt + sunY * sinTilt, -sunX * sinTilt + sunY * cosTilt, 0, 0, 0, radius,
-  );
-  shade.addColorStop(.4, 'transparent');
-  shade.addColorStop(1, '#0009');
-  ctx.fillStyle = shade;
-  ctx.fillRect(-radius, -polar, radius * 2, polar * 2);
+  ctx.save();
+  ctx.rotate(-tilt);
+  const textured = globe?.(ctx, 'jupiter', 0, 0, radius, state, system) ?? false;
+  ctx.restore();
+  if (!textured) {
+    const bands = ctx.createLinearGradient(0, -polar, 0, polar);
+    const colors = state.night
+      ? ['#481010', '#711919', '#461010', '#8a2323', '#5a1414', '#801d1d', '#390909']
+      : ['#80685e', '#e4c6a9', '#ad765a', '#f0d7b6', '#925e46', '#d2a88f', '#7d6660'];
+    colors.forEach((color, index) => bands.addColorStop(index / (colors.length - 1), color));
+    ctx.fillStyle = bands;
+    ctx.fillRect(-radius, -polar, radius * 2, polar * 2);
+    const sunX = system.sunDirection.right * mirror * radius;
+    const sunY = -system.sunDirection.up * radius;
+    const shade = ctx.createRadialGradient(
+      sunX * cosTilt + sunY * sinTilt, -sunX * sinTilt + sunY * cosTilt, 0, 0, 0, radius,
+    );
+    shade.addColorStop(.4, 'transparent');
+    shade.addColorStop(1, '#0009');
+    ctx.fillStyle = shade;
+    ctx.fillRect(-radius, -polar, radius * 2, polar * 2);
+  }
   ctx.fillStyle = '#090000';
   for (const { shadow } of system.moons) {
     if (!shadow || shadow.radius <= 0) continue;
@@ -102,7 +109,7 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight) {
   }
   ctx.restore();
 
-  if (flight < .55) return;
+  if (flight < .55) return textured;
   const labels = [];
   for (const moon of system.moons) {
     const x = moon.right * scale * mirror;
@@ -114,18 +121,29 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight) {
     const px = center.x + x;
     const py = center.y + y;
     if (px < 0 || px > width || py < 0 || py > height) continue;
-    ctx.fillStyle = ink;
+    const moonRadius = Math.max(2.4, moon.radius * scale);
+    const moonTexture = globe?.(ctx, moon.id, px, py, moonRadius, state, system);
     ctx.beginPath();
-    ctx.arc(px, py, 2.4, 0, Math.PI * 2);
-    ctx.fill();
-    labels.push({ x: px, y: py, name: NAMES[moon.id] });
+    ctx.arc(px, py, moonRadius, 0, Math.PI * 2);
+    if (!moonTexture) {
+      ctx.fillStyle = ink;
+      ctx.fill();
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#080202';
+    ctx.stroke();
+    labels.push({ x: px, y: py, radius: moonRadius, name: NAMES[moon.id] });
   }
-  if (flight < 1 || labels.length === 0) return;
-  const below = Math.max(...labels.map(({ y }) => y)) + 18;
-  const above = Math.min(...labels.map(({ y }) => y)) - 10;
+  if (flight < 1 || labels.length === 0) return textured;
+  const below = Math.max(...labels.map(({ y, radius }) => y + radius)) + 16;
+  const above = Math.min(...labels.map(({ y, radius }) => y - radius)) - 6;
   const placeBelow = below + (labels.length - 1) * 17 < height - 42;
   ctx.font = '13px system-ui';
   ctx.textAlign = 'center';
+  ctx.fillStyle = ink;
+  ctx.strokeStyle = '#080202';
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
   labels.sort((a, b) => a.x - b.x);
   const rowEnds = [];
   for (const label of labels) {
@@ -135,6 +153,10 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight) {
     const slot = row < 0 ? rowEnds.length : row;
     rowEnds[slot] = x + half;
     const y = placeBelow ? below + slot * 17 : above - slot * 17;
-    if (y > 36 && y < height - 42) ctx.fillText(label.name, x, y);
+    if (y > 36 && y < height - 42) {
+      ctx.strokeText(label.name, x, y);
+      ctx.fillText(label.name, x, y);
+    }
   }
+  return textured;
 }

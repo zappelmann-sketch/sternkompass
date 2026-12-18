@@ -25,8 +25,8 @@ const ZEITPUNKTE = [
   { id: 'B3', utc: '2027-01-11T04:30:00Z', zweck: 'Einige Stunden danach: Io steht westlich von Jupiter und hat die Seite gewechselt.' },
 ];
 // 1 astrometrische RA/Dek (ICRF) · 2 scheinbare RA/Dek · 4 scheinbarer Azimut/Höhe · 6 Mondabstand X/Y · 9 Helligkeit
-// 12 Sichtbarkeit des Mondes · 13 Winkeldurchmesser · 17 Positionswinkel des Nordpols · 20 Entfernung
-const GROESSEN = '1,2,4,6,9,12,13,17,20';
+// 12 Sichtbarkeit des Mondes · 13 Winkeldurchmesser · 14 Punkt unter dem Beobachter (Jupiter: System III) · 17 Positionswinkel des Nordpols · 20 Entfernung
+const GROESSEN = '1,2,4,6,9,12,13,14,17,20';
 
 const zahl = (s) => (s === undefined || s === '' || s === 'n.a.' ? null : Number(s));
 const runden = (x, n) => Number(x.toFixed(n));
@@ -112,7 +112,10 @@ const zeitpunkte = ZEITPUNKTE.map((z, i) => {
       raScheinbar: zahl(w('R.A.(a-app')), dekScheinbar: zahl(w('DEC(a-app')),
       azimut: az, hoehe, helligkeit: zahl(w('APmag')), durchmesser: zahl(w('Ang-diam')), entfernungAE: zahl(w('delta')),
     };
-    if (name === 'jupiter') k.polPositionswinkel = zahl(w('NP.ang'));
+    if (name === 'jupiter') {
+      k.polPositionswinkel = zahl(w('NP.ang'));
+      k.zentralmeridian = { systemIII: zahl(w('ObsSub-LON')), breite: zahl(w('ObsSub-LAT')) };
+    }
     else {
       k.ost = zahl(w('X(sat-prim)')); k.nord = zahl(w('Y(sat-prim)')); k.sichtbarkeit = w('vis.');
       k.abstand = zahl(w('ang-sep'));
@@ -153,6 +156,7 @@ const ausgabe = {
     blossesAuge: 'Lage in Bogensekunden, auf die Tangentialebene um Jupiter projiziert, wie man ihn freihändig sieht: rechts (wachsender Azimut) und hoch (zum Zenit)',
     gespiegelt: 'links und rechts vertauscht, wie im Teleskop mit Zenitspiegel',
     schattenAufJupiter: 'Mitte des Mondschattens auf Jupiters Wolkenoberfläche, Bogensekunden wie blossesAuge; null, wenn kein Schatten zu sehen ist. Aus Horizons-Vektoren gerechnet',
+    zentralmeridian: 'Jupiter-Länge (System III, westlich gezählt) und planetografische Breite in der Scheibenmitte, Grad; Lichtlaufzeit berücksichtigt',
     sonnenrichtung: 'Einheitsvektor von Jupiter zur Sonne: rechts, hoch und zum Beobachter, wie blossesAuge',
     durchmesser: 'Bogensekunden (Jupiter: Äquatordurchmesser)',
     sichtbarkeit: 'Kennung von Horizons: * frei sichtbar, t vor der Jupiterscheibe, O hinter Jupiter, p/u teilweise/ganz im Jupiterschatten, P/U dasselbe und zugleich hinter Jupiter',

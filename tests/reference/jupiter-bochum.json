@@ -26,6 +26,7 @@
     "blossesAuge": "Lage in Bogensekunden, auf die Tangentialebene um Jupiter projiziert, wie man ihn freihändig sieht: rechts (wachsender Azimut) und hoch (zum Zenit)",
     "gespiegelt": "links und rechts vertauscht, wie im Teleskop mit Zenitspiegel",
     "schattenAufJupiter": "Mitte des Mondschattens auf Jupiters Wolkenoberfläche, Bogensekunden wie blossesAuge; null, wenn kein Schatten zu sehen ist. Aus Horizons-Vektoren gerechnet",
+    "zentralmeridian": "Jupiter-Länge (System III, westlich gezählt) und planetografische Breite in der Scheibenmitte, Grad; Lichtlaufzeit berücksichtigt",
     "sonnenrichtung": "Einheitsvektor von Jupiter zur Sonne: rechts, hoch und zum Beobachter, wie blossesAuge",
     "durchmesser": "Bogensekunden (Jupiter: Äquatordurchmesser)",
     "sichtbarkeit": "Kennung von Horizons: * frei sichtbar, t vor der Jupiterscheibe, O hinter Jupiter, p/u teilweise/ganz im Jupiterschatten, P/U dasselbe und zugleich hinter Jupiter"
@@ -47,6 +48,10 @@
           "durchmesser": 43.67933,
           "entfernungAE": 4.51347629419109,
           "polPositionswinkel": 21.9638,
+          "zentralmeridian": {
+            "systemIII": 117.687656,
+            "breite": -0.555337
+          },
           "sonnenrichtung": {
             "rechts": -0.08941,
             "hoch": -0.06217,
@@ -167,6 +172,10 @@
           "durchmesser": 43.76243,
           "entfernungAE": 4.50490556961097,
           "polPositionswinkel": 21.9458,
+          "zentralmeridian": {
+            "systemIII": 213.940653,
+            "breite": -0.555746
+          },
           "sonnenrichtung": {
             "rechts": -0.06899,
             "hoch": -0.08072,
@@ -290,6 +299,10 @@
           "durchmesser": 43.76887,
           "entfernungAE": 4.50424285153916,
           "polPositionswinkel": 21.9443,
+          "zentralmeridian": {
+            "systemIII": 277.427217,
+            "breite": -0.555726
+          },
           "sonnenrichtung": {
             "rechts": -0.09145,
             "hoch": -0.05355,
@@ -413,6 +426,10 @@
           "durchmesser": 43.78067,
           "entfernungAE": 4.50302955396936,
           "polPositionswinkel": 21.9416,
+          "zentralmeridian": {
+            "systemIII": 35.330782,
+            "breite": -0.555635
+          },
           "sonnenrichtung": {
             "rechts": -0.10328,
             "hoch": 0.02186,

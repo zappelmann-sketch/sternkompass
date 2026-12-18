@@ -54,7 +54,18 @@ export function jupiterAt(date, site = BOCHUM) {
   const up = [-Math.cos(az) * Math.sin(alt), Math.sin(az) * Math.sin(alt), Math.cos(alt)];
   const forward = [center.x / equator.dist, center.y / equator.dist, center.z / equator.dist];
   const emission = time.AddDays(-equator.dist / C_AUDAY);
-  const pole = RotateVector(rotation, RotationAxis(Body.Jupiter, emission).north);
+  const axis = RotationAxis(Body.Jupiter, emission);
+  const pole = RotateVector(rotation, axis.north);
+  const nodeRightAscension = axis.ra * 15 * DEG;
+  const node = { x: -Math.sin(nodeRightAscension), y: Math.cos(nodeRightAscension), z: 0 };
+  const quadrature = {
+    x: -axis.north.z * node.y,
+    y: axis.north.z * node.x,
+    z: axis.north.x * node.y - axis.north.y * node.x,
+  };
+  const observerDirection = scale(equator.vec, -1);
+  const inertialLongitude = Math.atan2(dot(observerDirection, quadrature), dot(observerDirection, node)) / DEG;
+  const longitudeDegreesWest = ((axis.spin - inertialLongitude) % 360 + 360) % 360;
   const component = ({ x, y, z }, [a, b, c]) => x * a + y * b + z * c;
   const poleTiltDegrees = Math.atan2(component(pole, right), component(pole, up)) / DEG;
   const moons = JupiterMoons(emission);
@@ -70,6 +81,9 @@ export function jupiterAt(date, site = BOCHUM) {
     altitude,
     // North pole angle from the zenith toward increasing azimuth.
     poleTiltDegrees,
+    centralMeridian: { system: 'III', longitudeDegreesWest },
+    poleDirection: { right: component(pole, right), up: component(pole, up), toward: -poleDepth },
+    bodyPolarRatio: JUPITER_POLAR_RATIO,
     polarRatio: Math.sqrt(JUPITER_POLAR_RATIO ** 2 * (1 - poleDepth ** 2) + poleDepth ** 2),
     // Components in the unmirrored view: right, toward zenith, toward observer.
     sunDirection: { right: component(sunUnit, right), up: component(sunUnit, up), toward: -component(sunUnit, forward) },
@@ -88,6 +102,7 @@ export function jupiterAt(date, site = BOCHUM) {
       const shadowDistance = shadow ? equator.dist + component(shadow.point, forward) : 0;
       return {
         id,
+        radius: Math.atan2(MOON_RADII_KM[id] / KM_PER_AU, equator.dist + depth) * ARCSECONDS,
         // Center and umbral radius in arcseconds, in the unmirrored view.
         shadow: shadow && {
           right: Math.atan2(component(shadow.point, right), shadowDistance) * ARCSECONDS,

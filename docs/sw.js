@@ -1,9 +1,12 @@
-const CACHE = 'sternkompass-0.0.5';
+const CACHE = 'sternkompass-0.0.6';
 const scope = new URL(self.registration.scope);
 const index = new URL('index.html', scope).href;
 const assets = new Set([
   'index.html', 'icon.svg', 'manifest.webmanifest', 'css/app.css',
-  'js/kern/app.mjs', 'js/himmel/jupiter.mjs', 'js/grafik/himmel.mjs',
+  'js/kern/app.mjs', 'js/kern/plattform.mjs', 'js/himmel/jupiter.mjs',
+  'js/grafik/himmel.mjs', 'js/grafik/globus.mjs',
+  'daten/mission-v1/jupiter.jpg', 'daten/mission-v1/io.jpg', 'daten/mission-v1/europa.jpg',
+  'daten/mission-v1/ganymed.jpg', 'daten/mission-v1/kallisto.jpg', 'daten/mission-v1/LIZENZ.md',
   'vendor/astronomy.mjs',
 ].map((path) => new URL(path, scope).href));
 
@@ -11,6 +14,10 @@ self.addEventListener('install', (event) => {
   const requests = Array.from(assets, (url) => new Request(url, { cache: 'reload' }));
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(requests)));
   // Leave the previous worker in charge while its app windows are open.
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'activate-update') event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {

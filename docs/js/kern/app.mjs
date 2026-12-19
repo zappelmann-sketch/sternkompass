@@ -1,6 +1,7 @@
 import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
-import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
+import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
+import { createPointing } from './peilung.mjs';
 import { starsAt } from '../himmel/sterne.mjs';
 import { nextJupiterRise, planetsAt } from '../himmel/planeten.mjs';
 import { paint } from '../grafik/himmel.mjs';
@@ -38,6 +39,7 @@ const clockFormat = new Intl.DateTimeFormat('de-DE', {
 const riseFormat = new Intl.DateTimeFormat('de-DE', {
   day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
 });
+let pointing;
 let system;
 let skyFrame;
 let rise;
@@ -52,6 +54,7 @@ const markerButtons = new Map(skyFrame.planets.map(({ id }) =>
 let camera = initialCamera();
 let earthCamera;
 let sensorCamera;
+let rawSensorCamera;
 let followPhase = 'off';
 let followFrame = 0;
 let followTime = 0;
@@ -107,6 +110,7 @@ function refreshSky(resetRise = false) {
   jupiter.altitude = system.altitude;
   jupiter.vector = vectorFromAngles(system.azimuth, system.altitude);
   skyFrame = { planets, stars: starsAt(date, state.site) };
+  pointing?.updateSky(skyFrame);
   if (resetRise || system.altitude >= 0) riseCheckedAt = -Infinity;
   if (system.altitude < 0 && (date - riseCheckedAt >= 86400000 || (rise && date >= rise))) {
     rise = nextJupiterRise(date, state.site);
@@ -131,12 +135,11 @@ function levelCamera(basis) {
   return cameraFromAngles(azimuth, altitude);
 }
 
-function renderGuide(active, point) {
+function renderGuide(active, point, vector) {
   const { clientWidth: width, clientHeight: height } = canvas;
   const { x, y, visible } = point;
   guide.hidden = !active || !width || !height || (visible && x >= 0 && x <= width && y >= 0 && y <= height);
   if (guide.hidden) return;
-  const vector = vectorFromAngles(system.azimuth, system.altitude);
   const component = ({ x, y, z }) => x * vector.x + y * vector.y + z * vector.z;
   const mirror = state.mirrored ? -1 : 1;
   let horizontal = component(camera.right) * mirror;
@@ -144,8 +147,8 @@ function renderGuide(active, point) {
   if (Math.hypot(horizontal, vertical) < 1e-9) horizontal = mirror;
   const halfWidth = guide.offsetWidth / 2;
   const halfHeight = guide.offsetHeight / 2;
-  const heading = element('direction');
-  const top = heading.offsetTop + heading.offsetHeight + halfHeight + 4;
+  const topControls = element('map-top');
+  const top = topControls.offsetTop + topControls.offsetHeight + halfHeight + 4;
   const bottom = element('map-notices').offsetTop - halfHeight - 4;
   if (top > bottom) {
     guide.hidden = true;
@@ -156,15 +159,25 @@ function renderGuide(active, point) {
   const horizontalScale = (width / 2 - halfWidth - 8) / Math.max(1e-9, Math.abs(horizontal));
   const verticalScale = vertical === 0 ? Infinity : verticalRoom / Math.abs(vertical);
   const scale = Math.min(horizontalScale, verticalScale);
-  guide.style.left = (width / 2 + horizontal * scale) + 'px';
-  guide.style.top = (centerY + vertical * scale) + 'px';
+  let guideX = width / 2 + horizontal * scale;
+  const guideY = centerY + vertical * scale;
+  if (pointing.testing && Math.abs(guideX - width / 2) < halfWidth + 19 &&
+      Math.abs(guideY - height / 2) < halfHeight + 19) {
+    // Keep the bearing arrow but move its box to a free side of the crosshair.
+    guideX = horizontal < 0 ? halfWidth + 8 : width - halfWidth - 8;
+  }
+  guide.style.left = guideX + 'px';
+  guide.style.top = guideY + 'px';
   element('guide-arrow').style.transform = 'rotate(' + (Math.atan2(horizontal, -vertical) * 180 / Math.PI) + 'deg)';
   text(element('guide-distance'), Math.round(Math.acos(Math.max(-1, Math.min(1, component(camera.forward)))) * 180 / Math.PI) + '°');
 }
 
 function render() {
-  const point = paint(canvas, state, system, camera, progress, globe, skyFrame);
   const sky = state.view === 'sky';
+  const following = followPhase === 'active';
+  state.headingKnown = pointing.headingKnown;
+  pointing.render(sky && !moving);
+  const point = paint(canvas, state, system, camera, progress, globe, skyFrame);
   for (const marker of point.markers) {
     const button = markerButtons.get(marker.id);
     const onScreen = marker.visible && marker.x >= 0 && marker.x <= canvas.clientWidth &&
@@ -178,8 +191,7 @@ function render() {
     const selected = String(state.selected === marker.id);
     if (button.getAttribute('aria-pressed') !== selected) button.setAttribute('aria-pressed', selected);
   }
-  const following = followPhase === 'active';
-  element('center').hidden = !sky;
+  element('pointing-slot').hidden = !sky;
   element('center').toggleAttribute('data-following', following);
   followButton.disabled = moving || (!sky && followPhase === 'off');
   followButton.setAttribute('aria-pressed', String(followPhase !== 'off'));
@@ -202,16 +214,27 @@ function render() {
   element('forget-location').hidden = !state.personalSite;
   for (const id of ['center', 'fly', 'back', 'time-now']) element(id).disabled = moving || (!sky && id === 'time-now');
   const { azimuth, altitude } = anglesFromVector(camera.forward);
+  const heading = state.headingKnown ? 'Azimut ' + (Math.round(azimuth) % 360) + '° · ' : '';
+  const pointingLabel = pointing.name ? 'ausgerichtet an ' + pointing.name
+    : state.headingKnown ? 'Kompass, ungefähr' : 'nicht ausgerichtet';
+  const hint = element('compass-hint');
+  if (!hint.hidden) text(hint, 'Kompass springt: Handy als Acht bewegen.' + (pointing.name ? ' Bitte neu ausrichten.' : ''));
   text(element('direction'), sky
-    ? 'Azimut ' + (Math.round(azimuth) % 360) + '° · Höhe ' + Math.round(altitude) + '°' + (following ? ' · Kompass, ungefähr' : '')
+    ? heading + 'Höhe ' + Math.round(altitude) + '°' + (following && !pointing.aligning ? ' · ' + pointingLabel : followPhase === 'waiting' ? ' · wartet auf Kompass' : '')
     : 'Jupiter · ' + state.zoom.toLocaleString('de', { maximumFractionDigits: 1 }) + '×');
   const selected = skyFrame.planets.find(({ id }) => id === state.selected);
   text(element('status'), moving ? (sky ? 'Rückflug zum Erdhimmel' : 'Flug zu Jupiter')
     : !sky ? (state.zoom > 1 ? 'Monde können außerhalb des Bildausschnitts liegen' : 'Mondübersicht zur gewählten Zeit')
     : [selected?.id === 'jupiter' ? 'Jupiter ausgewählt · Doppeltipp zum Flug'
-      : selected ? selected.name + ' ausgewählt' : '', riseText || (selected ? '' : (following ? 'Handy ausrichten · Objekt antippen' : 'Wischen zum Ausrichten · Objekt antippen'))]
+      : selected ? selected.name + ' ausgewählt' : '',
+      !state.headingKnown ? 'Bitte an einem bekannten Objekt ausrichten.'
+        : riseText || (selected ? '' : (following ? 'Handy ausrichten · Objekt antippen' : 'Wischen zum Ausrichten · Objekt antippen'))]
       .filter(Boolean).join(' · '));
-  renderGuide(following && sky && !moving, point);
+  const other = pointing.target;
+  const guideVector = other?.vector ?? vectorFromAngles(system.azimuth, system.altitude);
+  const guidePoint = other ? project(guideVector, camera, canvas.clientWidth, canvas.clientHeight, state.mirrored) : point;
+  renderGuide(following && state.headingKnown && sky && !moving && !pointing.aligning &&
+    (!pointing.testing || !!other), guidePoint, guideVector);
   const clock = element('clock');
   if (clock.dateTime !== state.utc) {
     clock.dateTime = state.utc;
@@ -277,8 +300,21 @@ function followCamera(now) {
   if (followTime) scheduleFollow();
 }
 
+pointing = createPointing({
+  element, version: '0.3.0', onChange: render,
+  isSky: () => !moving && state.view === 'sky',
+  onCalibration(aim) {
+    if (aim) sensor.lockSource();
+    if (rawSensorCamera) sensorCamera = pointing.corrected(rawSensorCamera);
+    if (aim && state.view === 'sky' && !moving) camera = pointing.corrected(aim);
+    render();
+    scheduleFollow();
+  },
+});
+pointing.updateSky(skyFrame);
+
 const sensor = createOrientationSensor({
-  onState(phase, message) {
+  onState(phase, message, source) {
     const wasActive = followPhase === 'active';
     followPhase = phase;
     window.clearTimeout(sensorNoticeTimeout);
@@ -290,18 +326,23 @@ const sensor = createOrientationSensor({
       if (wasActive && state.view === 'sky') camera = levelCamera(camera);
       else if (wasActive && sensorCamera) earthCamera = levelCamera(sensorCamera);
       sensorCamera = undefined;
+      rawSensorCamera = undefined;
       heldPointers.clear();
       holdUntil = 0;
       window.clearTimeout(holdTimeout);
       stopFollowingFrames();
     }
+    pointing.setSource(source);
     render();
   },
-  onCamera(next) {
-    sensorCamera = next;
+  onCamera(next, screenAngle) {
+    rawSensorCamera = next;
+    pointing.record(next, screenAngle);
+    sensorCamera = pointing.corrected(next);
     scheduleFollow();
   },
   onCompassHint(visible) {
+    pointing.setHint(visible);
     const hint = element('compass-hint');
     if (hint.hidden === visible) {
       hint.hidden = !visible;

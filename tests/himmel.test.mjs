@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BOCHUM } from '../docs/js/himmel/jupiter.mjs';
-import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
+import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
+import { formatPointingReport } from '../docs/js/kern/peilung.mjs';
+import { alignCamera, applyAlignment, angleBetween, pointingResidual, secondStars } from '../docs/js/himmel/ausrichten.mjs';
 import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
 import { starsAt } from '../docs/js/himmel/sterne.mjs';
 
@@ -118,4 +120,64 @@ test('Nordversatz ist bei aufrechter Lage und Bildschirmdrehung korrekt', () => 
     const absolute = cameraFromDevice(11, 90, 35, screen);
     near(northOffset(absolute, relative), 12);
   }
+});
+
+const axis = ([x, y, z]) => ({ x, y, z });
+const refCamera = ({ blick, oben, rechts }) => ({ forward: axis(blick), up: axis(oben), right: axis(rechts) });
+
+test('Ausrichtung und Übertragung auf zweite Lage gegen 30 unabhängige Referenzen', () => {
+  for (const sample of reference('ausrichten.json').faelle) {
+    const star = vectorFromAngles(sample.stern.azimut, sample.stern.hoehe);
+    const pointing = refCamera(sample.peilung);
+    const result = alignCamera(pointing, star);
+    near(result.yaw, sample.gierung, 1e-5);
+    near(result.pitch, sample.nick, 1e-5);
+    near(angleBetween(applyAlignment(pointing, result).forward, star), 0, 1e-6);
+    const corrected = applyAlignment(refCamera(sample.andereLageGemeldet), result);
+    const expected = refCamera(sample.andereLageRichtig);
+    for (const name of ['right', 'up', 'forward']) near(angleBetween(corrected[name], expected[name]), 0, 1e-6);
+  }
+});
+
+test('Peilung verwirft zu großen oder unmöglichen Nickwinkel', () => {
+  near(alignCamera(cameraFromAngles(30, 30), vectorFromAngles(45, 38)).pitch, 8);
+  assert.equal(alignCamera(cameraFromAngles(30, 30), vectorFromAngles(45, 38.1)), null);
+  const sideways = cameraFromDevice(0, 90, 0, 90);
+  assert.equal(alignCamera(sideways, vectorFromAngles(0, 45)), null);
+});
+
+test('Zweitsternfilter und Winkelreste an der Nordgrenze', () => {
+  const first = vectorFromAngles(0, 25);
+  const star = (name, magnitude, azimuth, altitude) => ({ name, magnitude, altitude, vector: vectorFromAngles(azimuth, altitude) });
+  const candidates = [star('A', .8, 70, 25), star('B', .1, 80, 31), star('C', 1.5, 80, 25),
+    star('D', .1, 80, 19.9), star('E', .1, 55, 25), star('F', .1, 130, 25)];
+  assert.deepEqual(secondStars(candidates, first).map(({ name }) => name), ['B', 'A']);
+  const residual = pointingResidual(cameraFromAngles(359, 61), vectorFromAngles(1, 60));
+  near(residual.horizontal, -1);
+  near(residual.vertical, 1);
+  assert.ok(residual.total > 1.3 && residual.total < 1.5);
+});
+
+test('Zeitgewichtetes Kameramittel behandelt Nord als stetige Richtung', () => {
+  const average = meanCamera([{ camera: cameraFromAngles(358, 30), weight: 150 },
+    { camera: cameraFromAngles(2, 30), weight: 150 }]);
+  assert.ok(angleBetween(average.forward, vectorFromAngles(0, 30)) < .02);
+});
+
+test('Testbericht exportiert nur freigegebene Felder und alle Zweitsternmessungen', () => {
+  const concealed = { latitude: 51.12345, longitude: 7.98765, azimuth: 66.54321, altitude: 34.56789, ua: 'secret-user-agent' };
+  const entry = { ...concealed, name: 'Sirius', separation: 67, total: 1.4, horizontal: -.1, vertical: 1.4, screenAngle: 90, hint: false };
+  const report = formatPointingReport('0.3.0', '2027-01-11T01:15:10Z', [{
+    ...concealed, name: 'Jupiter', source: 'relative', correction: { yaw: 12, pitch: 2 },
+    utc: '2027-01-11T01:15:00Z', hint: true, screenAngle: 0,
+    measurements: [entry, { ...entry, name: 'Regulus' }],
+  }]);
+  assert.match(report, /App-Version: 0.3.0/);
+  assert.match(report, /Quelle: relativ/);
+  assert.match(report, /Alter der Ausrichtung: 10 s/);
+  assert.match(report, /Kompasskorrektur: 12,0° · Höhenkorrektur: 2,0°/);
+  assert.match(report, /Rest gesamt: 1,4° · waagerecht: −0,1° · in der Höhe: 1,4°/);
+  assert.match(report, /Messung 1: Sirius/);
+  assert.match(report, /Messung 2: Regulus/);
+  for (const value of Object.values(concealed)) assert.ok(!report.includes(String(value)));
 });

@@ -139,7 +139,7 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
   }
 
   for (const point of visiblePlanets) label(point, 11);
-  for (const { name, vector } of CARDINALS) {
+  for (const { name, vector } of (state.headingKnown === false ? [] : CARDINALS)) {
     const point = locate(vector);
     if (inside(point, width, height)) label({ ...point, name });
   }

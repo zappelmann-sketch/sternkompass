@@ -123,3 +123,16 @@ export function northOffset(absolute, relative) {
     absolute.up[i] * relative.up[j] + absolute.forward[i] * relative.forward[j];
   return Math.atan2(entry('y', 'x') - entry('x', 'y'), entry('x', 'x') + entry('y', 'y')) / DEG;
 }
+
+export function meanCamera(samples) {
+  if (samples.length === 1) return samples[0].camera;
+  const base = quaternion(samples.at(-1).camera);
+  const sum = [0, 0, 0, 0];
+  for (const { camera, weight } of samples) {
+    const q = quaternion(camera);
+    const agreement = q[0]*base[0] + q[1]*base[1] + q[2]*base[2] + q[3]*base[3];
+    for (let i = 0; i < 4; i++) sum[i] += q[i] * (agreement < 0 ? -weight : weight);
+  }
+  const norm = Math.hypot(...sum);
+  return norm > 0 ? cameraFromQuaternion(...sum.map((value) => value / norm)) : samples.at(-1).camera;
+}

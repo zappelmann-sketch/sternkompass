@@ -1,6 +1,7 @@
-import { cameraFromDevice, northOffset } from '../himmel/lage.mjs';
+import { cameraDistance, cameraFromDevice, northOffset } from '../himmel/lage.mjs';
 
-const NO_ABSOLUTE = 'Keine absolute Kompassausrichtung verfügbar. Die Karte lässt sich weiter wischen.';
+const NO_PERMISSION = 'Keine Freigabe für die Lagesensoren. Die Karte lässt sich weiter wischen.';
+const WAITING = 'Noch kein Kompasswert. Handy kurz bewegen.';
 
 function angles(event) {
   const values = [event.alpha, event.beta, event.gamma];
@@ -12,9 +13,16 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
   let generation = 0;
   let attached = false;
   let rawAbsolute;
+  let rawRelative;
+  let receivedRelative = false;
+  let source;
+  let sourceLocked = false;
+  let initialRelative;
+  let relativeMoved = false;
   let absoluteCamera;
   let relativeCamera;
   let remaining = 3000;
+  let graceElapsed = false;
   let deadline = 0;
   let timeout = 0;
   let checkFrame = 0;
@@ -25,7 +33,7 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
 
   function setPhase(next, message = '') {
     phase = next;
-    onState(next, message);
+    onState(next, message, source);
   }
 
   function cancelTimeout() {
@@ -59,41 +67,69 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
   }
 
   function emitCamera() {
-    if (rawAbsolute) onCamera(cameraFromDevice(...rawAbsolute, screenAngle()));
+    const raw = source === 'relative' ? rawRelative : source === 'absolute' ? rawAbsolute : null;
+    const angle = screenAngle();
+    if (raw) onCamera(cameraFromDevice(...raw, angle), angle);
   }
 
   function onAbsolute(event) {
-    if (event.absolute !== true) return;
+    if (event.absolute !== true || (source === 'relative' && sourceLocked)) return;
     const value = angles(event);
     if (!value) return;
     rawAbsolute = value;
     absoluteCamera = cameraFromDevice(...value);
-    if (phase === 'waiting') {
+    if (phase === 'waiting' || source === 'relative') {
+      if (source === 'relative') relativeCamera = undefined;
       cancelTimeout();
+      source = 'absolute';
       setPhase('active');
     }
     emitCamera();
     scheduleOffset();
   }
 
+  function startRelative() {
+    source = 'relative';
+    setPhase('active');
+    emitCamera();
+  }
+
   function onRelative(event) {
     if (event.absolute === true) return;
     const value = angles(event);
-    if (!value || (!relativeCamera && value.every((angle) => angle === 0))) return;
+    if (!value || (!receivedRelative && value.every((angle) => angle === 0))) return;
+    receivedRelative = true;
+    rawRelative = value;
+    if (source === 'relative') {
+      emitCamera();
+      return;
+    }
     relativeCamera = cameraFromDevice(...value);
+    if (phase === 'waiting') {
+      initialRelative ??= relativeCamera;
+      relativeMoved ||= cameraDistance(initialRelative, relativeCamera) >= 5 - 1e-8;
+      if (graceElapsed && relativeMoved) startRelative();
+      return;
+    }
     scheduleOffset();
   }
 
   function attach() {
     if (attached || document.hidden || (phase !== 'waiting' && phase !== 'active')) return;
     attached = true;
+    receivedRelative = false;
     window.addEventListener('deviceorientationabsolute', onAbsolute);
     window.addEventListener('deviceorientation', onRelative);
     if (screenOrientation) screenOrientation.addEventListener('change', emitCamera);
     else window.addEventListener('orientationchange', emitCamera);
-    if (phase === 'waiting') {
+    if (phase === 'waiting' && !graceElapsed) {
       deadline = performance.now() + remaining;
-      timeout = window.setTimeout(() => stop(NO_ABSOLUTE), remaining);
+      timeout = window.setTimeout(() => {
+        timeout = 0;
+        graceElapsed = true;
+        if (relativeMoved) startRelative();
+        else setPhase('waiting', WAITING);
+      }, remaining);
     }
   }
 
@@ -117,6 +153,11 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
     detach();
     clearHint();
     rawAbsolute = undefined;
+    rawRelative = undefined;
+    source = undefined;
+    sourceLocked = false;
+    initialRelative = undefined;
+    relativeMoved = false;
     absoluteCamera = undefined;
     setPhase('off', message);
   }
@@ -124,6 +165,7 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
   async function start() {
     const attempt = ++generation;
     remaining = 3000;
+    graceElapsed = false;
     setPhase('requesting', 'Kompassfreigabe wird geprüft …');
     const api = window.DeviceOrientationEvent;
     if (typeof api?.requestPermission === 'function') {
@@ -131,9 +173,9 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
         // This call must be made before yielding the user gesture.
         const permission = await api.requestPermission(true);
         if (attempt !== generation) return;
-        if (permission !== 'granted') return stop(NO_ABSOLUTE);
+        if (permission !== 'granted') return stop(NO_PERMISSION);
       } catch {
-        if (attempt === generation) stop(NO_ABSOLUTE);
+        if (attempt === generation) stop(NO_PERMISSION);
         return;
       }
     }
@@ -149,5 +191,8 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
     }
   });
 
-  return { start, stop };
+  return {
+    start, stop,
+    lockSource() { sourceLocked = true; },
+  };
 }

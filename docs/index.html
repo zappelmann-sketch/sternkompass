@@ -48,17 +48,37 @@
       <button id="target-venus" class="planet-target" type="button" aria-label="Venus auswählen" aria-pressed="false" hidden>●</button>
       <button id="target-mars" class="planet-target" type="button" aria-label="Mars auswählen" aria-pressed="false" hidden>●</button>
       <button id="target-saturn" class="planet-target" type="button" aria-label="Saturn auswählen" aria-pressed="false" hidden>●</button>
-      <p id="direction"></p>
+      <div id="map-top">
+        <p id="direction"></p>
+        <section id="align-panel" aria-label="Objekt zum Ausrichten wählen" hidden>
+          <p>Welches Objekt peilst du an?</p>
+          <div id="align-options" role="group" aria-label="Helle Objekte"></div>
+        </section>
+      </div>
+      <span id="crosshair" aria-hidden="true" hidden></span>
       <div id="map-notices">
+        <p id="pointing-status" role="status" hidden></p>
         <p id="sensor-status" role="status" hidden></p>
         <p id="compass-hint" role="status" hidden>Kompass springt: Handy als Acht bewegen.</p>
         <p id="status" role="status">Himmel wird berechnet …</p>
+        <div id="align-actions" class="pointing-buttons" aria-label="Ausrichtung bestätigen" hidden>
+          <button id="align-set" type="button" disabled>Stern ist im Fadenkreuz</button>
+          <button id="align-cancel" type="button">Abbrechen</button>
+          <button id="align-reset" type="button" hidden>Ausrichtung zurücksetzen</button>
+        </div>
+        <div id="second-actions" class="pointing-buttons" aria-label="Zweitstern messen" hidden>
+          <button id="second-measure" type="button" hidden>Messen</button>
+          <button id="second-other" type="button" hidden>Anderer Stern</button>
+        </div>
       </div>
       <div id="guide" hidden aria-hidden="true"><span id="guide-arrow">↑</span><span id="guide-distance"></span></div>
     </div>
     <section aria-label="Steuerung">
       <button id="follow" type="button" aria-pressed="false">Zeigemodus</button>
-      <button id="center" type="button">Jupiter zentrieren</button>
+      <div id="pointing-slot">
+        <button id="align" type="button" data-inactive>Ausrichten</button>
+        <button id="center" type="button">Jupiter zentrieren</button>
+      </div>
       <button id="fly" type="button" hidden>Zu Jupiter fliegen</button>
       <button id="back" type="button" hidden>Zurück zum Himmel</button>
       <button id="mirror" type="button" aria-pressed="false">Bloßes Auge</button>
@@ -81,6 +101,13 @@
           <button type="button" aria-pressed="false" data-utc="2027-01-11T01:15:00Z">B2</button>
           <button type="button" aria-pressed="false" data-utc="2027-01-11T04:30:00Z">B3</button>
         </div>
+        <div id="second-test-controls" hidden>
+          <button id="second-star" type="button" aria-pressed="false">Zweiten Stern prüfen</button>
+          <p>Vorschlag: <span id="second-star-name"></span></p>
+          <p id="second-result" hidden></p>
+        </div>
+        <button id="copy-report" type="button" hidden>Testbericht kopieren</button>
+        <textarea id="report-text" aria-label="Testbericht zum Kopieren" rows="8" readonly hidden></textarea>
       </details>
     </section>
     <p id="location-status" role="status" hidden></p>
@@ -101,7 +128,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.2.0</footer>
+    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.3.0</footer>
   </main>
 </body>
 </html>

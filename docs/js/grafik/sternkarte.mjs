@@ -12,6 +12,7 @@ const hourLines = Array.from({ length: 8 }, (_, index) => Array.from(
 const DAY_COLORS = ['#9bbaff', '#c4d6ff', '#edf2ff', '#ffe4b9', '#ffc692'];
 const STAR_SIZES = [.72, .92, 1.12, 1.38, 1.68, 2.03];
 const textWidths = new Map();
+const labelSlots = new Map();
 let atlas;
 let atlasKey;
 
@@ -117,12 +118,17 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
   function label({ x, y, name }, offset = 7) {
     if (!textWidths.has(name)) textWidths.set(name, ctx.measureText(name).width);
     const textWidth = textWidths.get(name);
-    for (const [left, baseline] of [[x + offset, y - 5], [x - textWidth - offset, y - 5], [x + offset, y + 17]]) {
+    const slots = [[x + offset, y - 5], [x - textWidth - offset, y - 5], [x + offset, y + 17]];
+    const last = labelSlots.get(name) ?? 0;
+    for (let shift = 0; shift < slots.length; shift++) {
+      const slot = (last + shift) % slots.length;
+      const [left, baseline] = slots[slot];
       const box = { left: left - 2, right: left + textWidth + 2, top: baseline - 12, bottom: baseline + 3 };
       if (box.left < 4 || box.right > width - 4 || box.top < 37 || box.bottom > height - 38) continue;
       if (occupied.some((other) => box.left < other.right && box.right > other.left &&
           box.top < other.bottom && box.bottom > other.top)) continue;
       occupied.push(box);
+      labelSlots.set(name, slot);
       ctx.strokeStyle = state.night ? '#100000' : '#080d1a';
       ctx.lineWidth = 2;
       ctx.strokeText(name, left, baseline);

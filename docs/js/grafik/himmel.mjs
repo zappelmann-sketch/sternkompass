@@ -20,20 +20,30 @@ export function paint(canvas, state, system, camera, flight, globe, frame) {
   ctx.fillRect(0, 0, width, height);
 
   const ink = state.night ? 'hsl(0 80% ' + Math.min(state.light, 67) + '%)' : '#dce6fa';
-  const orientation = cameraFromAngles(camera.azimuth, camera.altitude);
+  const orientation = camera;
   ctx.globalAlpha = 1 - flight;
   const markers = paintStarChart(ctx, frame, orientation, width, height, state, ink);
-  const target = project(vectorFromAngles(system.azimuth, system.altitude), orientation, width, height, state.mirrored);
+  const direction = vectorFromAngles(system.azimuth, system.altitude);
+  const target = project(direction, orientation, width, height, state.mirrored);
   let textured = false;
   if (flight > 0 && target.visible) {
     ctx.globalAlpha = flight;
-    textured = paintJupiter(ctx, target, width, height, system, state, ink, flight, globe);
+    const up = cameraFromAngles(system.azimuth, system.altitude).up;
+    const step = .0001;
+    const length = Math.hypot(1, step);
+    const top = project({
+      x: (direction.x + up.x * step) / length,
+      y: (direction.y + up.y * step) / length,
+      z: (direction.z + up.z * step) / length,
+    }, orientation, width, height, state.mirrored);
+    const roll = flight < 1 && top.visible ? Math.atan2(top.x - target.x, target.y - top.y) : 0;
+    textured = paintJupiter(ctx, target, width, height, system, state, ink, flight, globe, roll);
   }
   ctx.globalAlpha = 1;
   return { ...target, textured, markers };
 }
 
-function paintJupiter(ctx, center, width, height, system, state, ink, flight, globe) {
+function paintJupiter(ctx, center, width, height, system, state, ink, flight, globe, roll) {
   const margin = Math.min(42, width * .15);
   const maxOffset = Math.max(130, ...system.moons.map((moon) => Math.abs(moon.right)));
   const maxRise = Math.max(25, ...system.moons.map((moon) => Math.abs(moon.up)));
@@ -47,7 +57,7 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight, gl
   const sinTilt = Math.sin(tilt);
   ctx.save();
   ctx.translate(center.x, center.y);
-  ctx.rotate(tilt);
+  ctx.rotate(tilt + roll);
   ctx.beginPath();
   ctx.ellipse(0, 0, radius, polar, 0, 0, Math.PI * 2);
   ctx.clip();
@@ -86,6 +96,8 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight, gl
 
   if (flight < .55) return textured;
   const labels = [];
+  const cosRoll = Math.cos(roll);
+  const sinRoll = Math.sin(roll);
   for (const moon of system.moons) {
     const x = moon.right * scale * mirror;
     const y = -moon.up * scale;
@@ -93,11 +105,18 @@ function paintJupiter(ctx, center, width, height, system, state, ink, flight, gl
     const axial = -x * sinTilt + y * cosTilt;
     const occulted = moon.behind && Math.hypot(equatorial / radius, axial / polar) < 1;
     if (occulted || moon.eclipsed) continue;
-    const px = center.x + x;
-    const py = center.y + y;
+    const px = center.x + x * cosRoll - y * sinRoll;
+    const py = center.y + x * sinRoll + y * cosRoll;
     if (px < 0 || px > width || py < 0 || py > height) continue;
     const moonRadius = Math.max(2.4, moon.radius * scale);
-    const moonTexture = globe?.(ctx, moon.id, px, py, moonRadius, state, system);
+    let moonTexture = false;
+    if (globe) {
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(roll);
+      moonTexture = globe(ctx, moon.id, 0, 0, moonRadius, state, system);
+      ctx.restore();
+    }
     if (!moonTexture) {
       ctx.fillStyle = ink;
       ctx.beginPath();

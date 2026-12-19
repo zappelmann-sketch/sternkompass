@@ -4,7 +4,7 @@ Eine Himmelskarte fürs Handy, die direkt im Browser läuft. Man hält das Handy
 
 **[Zur App](https://zappelmann-sketch.github.io/sternkompass/)** · [Spezifikation](konzept/spezifikation.md) · [Mitmachen](CONTRIBUTING.md)
 
-> Stand: Stufe 1 ist fertig, Stufe 2 in Arbeit. Die Karte zeigt den Himmel von jetzt mit Sternen, Mond und Planeten, auf Wunsch für den eigenen Standort. Bewegt wird sie noch durch Wischen; als Nächstes folgt sie der Ausrichtung des Handys.
+> Stand: Stufe 1 ist fertig, Stufe 2 in Arbeit. Die Karte zeigt den Himmel von jetzt mit Sternen, Mond und Planeten, auf Wunsch für den eigenen Standort. Im Zeigemodus folgt sie der Ausrichtung des Handys, sonst bewegt man sie durch Wischen. Als Nächstes kommt das genaue Ausrichten an einem bekannten Stern.
 
 ## Was entsteht
 
@@ -46,7 +46,7 @@ node --test
 
 ## Datenschutz
 
-Alle Positionen werden im Browser berechnet. Nach dem Standort fragt die App erst, wenn man auf „Mein Standort“ tippt. Er wird auf rund einen Kilometer gerundet, bleibt im Browser auf dem Gerät und lässt sich mit „Standort vergessen“ wieder löschen.
+Alle Positionen werden im Browser berechnet. Nach dem Standort fragt die App erst, wenn man auf „Mein Standort“ tippt. Er wird auf rund einen Kilometer gerundet, bleibt im Browser auf dem Gerät und lässt sich mit „Standort vergessen“ wieder löschen. Die Lagesensoren liest die App nur im Zeigemodus und nur, solange die Seite sichtbar ist; ihre Werte werden weder gespeichert noch übertragen.
 
 ## Quellen
 

@@ -1,5 +1,6 @@
-import { angularDifference, BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
-import { vectorFromAngles } from '../himmel/lage.mjs';
+import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
+import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
+import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
 import { starsAt } from '../himmel/sterne.mjs';
 import { nextJupiterRise, planetsAt } from '../himmel/planeten.mjs';
 import { paint } from '../grafik/himmel.mjs';
@@ -50,6 +51,16 @@ const markerButtons = new Map(skyFrame.planets.map(({ id }) =>
   [id, id === 'jupiter' ? target : element('target-' + id)]));
 let camera = initialCamera();
 let earthCamera;
+let sensorCamera;
+let followPhase = 'off';
+let followFrame = 0;
+let followTime = 0;
+let holdTimeout = 0;
+let holdUntil = 0;
+let sensorNoticeTimeout = 0;
+const heldPointers = new Set();
+const followButton = element('follow');
+const guide = element('guide');
 let progress = 0;
 let moving = false;
 let gesture;
@@ -108,11 +119,47 @@ function refreshSky(resetRise = false) {
 }
 
 function initialCamera() {
-  return { azimuth: (system.azimuth + 342) % 360, altitude: Math.max(12, system.altitude - 5) };
+  return cameraFromAngles((system.azimuth + 342) % 360, Math.max(12, system.altitude - 5));
 }
 
 function text(node, value) {
   if (node.textContent !== value) node.textContent = value;
+}
+
+function levelCamera(basis) {
+  const { azimuth, altitude } = anglesFromVector(basis.forward);
+  return cameraFromAngles(azimuth, altitude);
+}
+
+function renderGuide(active, point) {
+  const { clientWidth: width, clientHeight: height } = canvas;
+  const { x, y, visible } = point;
+  guide.hidden = !active || !width || !height || (visible && x >= 0 && x <= width && y >= 0 && y <= height);
+  if (guide.hidden) return;
+  const vector = vectorFromAngles(system.azimuth, system.altitude);
+  const component = ({ x, y, z }) => x * vector.x + y * vector.y + z * vector.z;
+  const mirror = state.mirrored ? -1 : 1;
+  let horizontal = component(camera.right) * mirror;
+  const vertical = -component(camera.up);
+  if (Math.hypot(horizontal, vertical) < 1e-9) horizontal = mirror;
+  const halfWidth = guide.offsetWidth / 2;
+  const halfHeight = guide.offsetHeight / 2;
+  const heading = element('direction');
+  const top = heading.offsetTop + heading.offsetHeight + halfHeight + 4;
+  const bottom = element('map-notices').offsetTop - halfHeight - 4;
+  if (top > bottom) {
+    guide.hidden = true;
+    return;
+  }
+  const centerY = Math.max(top, Math.min(bottom, height / 2));
+  const verticalRoom = vertical < 0 ? centerY - top : bottom - centerY;
+  const horizontalScale = (width / 2 - halfWidth - 8) / Math.max(1e-9, Math.abs(horizontal));
+  const verticalScale = vertical === 0 ? Infinity : verticalRoom / Math.abs(vertical);
+  const scale = Math.min(horizontalScale, verticalScale);
+  guide.style.left = (width / 2 + horizontal * scale) + 'px';
+  guide.style.top = (centerY + vertical * scale) + 'px';
+  element('guide-arrow').style.transform = 'rotate(' + (Math.atan2(horizontal, -vertical) * 180 / Math.PI) + 'deg)';
+  text(element('guide-distance'), Math.round(Math.acos(Math.max(-1, Math.min(1, component(camera.forward)))) * 180 / Math.PI) + '°');
 }
 
 function render() {
@@ -131,7 +178,11 @@ function render() {
     const selected = String(state.selected === marker.id);
     if (button.getAttribute('aria-pressed') !== selected) button.setAttribute('aria-pressed', selected);
   }
+  const following = followPhase === 'active';
   element('center').hidden = !sky;
+  element('center').toggleAttribute('data-following', following);
+  followButton.disabled = moving || (!sky && followPhase === 'off');
+  followButton.setAttribute('aria-pressed', String(followPhase !== 'off'));
   element('fly').hidden = !sky || state.selected !== 'jupiter';
   element('back').hidden = sky;
   element('jupiter-zoom').hidden = sky || moving;
@@ -150,15 +201,17 @@ function render() {
   element('forget-location').disabled = !sky || moving;
   element('forget-location').hidden = !state.personalSite;
   for (const id of ['center', 'fly', 'back', 'time-now']) element(id).disabled = moving || (!sky && id === 'time-now');
+  const { azimuth, altitude } = anglesFromVector(camera.forward);
   text(element('direction'), sky
-    ? 'Azimut ' + (Math.round(camera.azimuth) % 360) + '° · Höhe ' + Math.round(camera.altitude) + '°'
+    ? 'Azimut ' + (Math.round(azimuth) % 360) + '° · Höhe ' + Math.round(altitude) + '°' + (following ? ' · Kompass, ungefähr' : '')
     : 'Jupiter · ' + state.zoom.toLocaleString('de', { maximumFractionDigits: 1 }) + '×');
   const selected = skyFrame.planets.find(({ id }) => id === state.selected);
   text(element('status'), moving ? (sky ? 'Rückflug zum Erdhimmel' : 'Flug zu Jupiter')
     : !sky ? (state.zoom > 1 ? 'Monde können außerhalb des Bildausschnitts liegen' : 'Mondübersicht zur gewählten Zeit')
     : [selected?.id === 'jupiter' ? 'Jupiter ausgewählt · Doppeltipp zum Flug'
-      : selected ? selected.name + ' ausgewählt' : '', riseText || (selected ? '' : 'Wischen zum Ausrichten · Objekt antippen')]
+      : selected ? selected.name + ' ausgewählt' : '', riseText || (selected ? '' : (following ? 'Handy ausrichten · Objekt antippen' : 'Wischen zum Ausrichten · Objekt antippen'))]
       .filter(Boolean).join(' · '));
+  renderGuide(following && sky && !moving, point);
   const clock = element('clock');
   if (clock.dateTime !== state.utc) {
     clock.dateTime = state.utc;
@@ -184,7 +237,7 @@ function setTime(mode, utc) {
   state.selected = null;
   lastTap = -Infinity;
   refreshSky(true);
-  camera = initialCamera();
+  if (followPhase !== 'active') camera = initialCamera();
   render();
 }
 
@@ -197,17 +250,81 @@ function tick() {
   scheduleRender();
 }
 
+function stopFollowingFrames() {
+  if (followFrame) cancelAnimationFrame(followFrame);
+  followFrame = 0;
+  followTime = 0;
+}
+
+function scheduleFollow() {
+  if (followFrame || !sensorCamera || moving || state.view !== 'sky' || followPhase !== 'active' ||
+      document.hidden || heldPointers.size || performance.now() < holdUntil ||
+      cameraDistance(camera, sensorCamera) < 1e-6) return;
+  if (!followTime) followTime = performance.now();
+  followFrame = requestAnimationFrame(followCamera);
+}
+
+function followCamera(now) {
+  followFrame = 0;
+  if (!sensorCamera || moving || state.view !== 'sky' || followPhase !== 'active' ||
+      document.hidden || heldPointers.size || performance.now() < holdUntil) {
+    followTime = 0;
+    return;
+  }
+  camera = smoothCamera(camera, sensorCamera, now - followTime);
+  render();
+  followTime = camera === sensorCamera ? 0 : now;
+  if (followTime) scheduleFollow();
+}
+
+const sensor = createOrientationSensor({
+  onState(phase, message) {
+    const wasActive = followPhase === 'active';
+    followPhase = phase;
+    window.clearTimeout(sensorNoticeTimeout);
+    const notice = element('sensor-status');
+    notice.hidden = !message;
+    text(notice, message);
+    if (phase === 'off' && message) sensorNoticeTimeout = window.setTimeout(hideSensorNotice, 10000);
+    if (phase === 'off') {
+      if (wasActive && state.view === 'sky') camera = levelCamera(camera);
+      else if (wasActive && sensorCamera) earthCamera = levelCamera(sensorCamera);
+      sensorCamera = undefined;
+      heldPointers.clear();
+      holdUntil = 0;
+      window.clearTimeout(holdTimeout);
+      stopFollowingFrames();
+    }
+    render();
+  },
+  onCamera(next) {
+    sensorCamera = next;
+    scheduleFollow();
+  },
+  onCompassHint(visible) {
+    const hint = element('compass-hint');
+    if (hint.hidden === visible) {
+      hint.hidden = !visible;
+      render();
+    }
+  },
+});
+followButton.addEventListener('click', () => {
+  if (followPhase === 'off') void sensor.start();
+  else sensor.stop();
+});
+
 function fly(toJupiter) {
   if (moving || applyingUpdate || toJupiter === (state.view === 'jupiter')) return;
   touchPoints.clear();
   pinch = undefined;
-  const start = { ...camera };
+  stopFollowingFrames();
+  const start = camera;
   if (toJupiter) {
     earthCamera = start;
     state.zoom = 1;
   }
-  const end = toJupiter ? { azimuth: system.azimuth, altitude: system.altitude } : earthCamera;
-  const azimuthDelta = angularDifference(end.azimuth, start.azimuth);
+  const end = toJupiter ? cameraFromAngles(system.azimuth, system.altitude) : earthCamera;
   const duration = reducedMotion.matches ? 0 : 780;
   state.view = toJupiter ? 'jupiter' : 'sky';
   moving = true;
@@ -219,21 +336,28 @@ function fly(toJupiter) {
     const fraction = duration ? Math.min(1, (now - started) / duration) : 1;
     const eased = fraction ** 2 * (3 - 2 * fraction);
     progress = toJupiter ? eased : 1 - eased;
-    camera = {
-      azimuth: (start.azimuth + azimuthDelta * eased + 360) % 360,
-      altitude: start.altitude + (end.altitude - start.altitude) * eased,
-    };
+    const destination = !toJupiter && followPhase === 'active' && sensorCamera ? sensorCamera : end;
+    camera = interpolateCamera(start, destination, eased);
     moving = fraction < 1;
     if (!moving && !toJupiter) resumeAt = performance.now() + 1000;
     render();
     if (!moving && reloadReady) location.reload();
     else if (moving) requestAnimationFrame(frame);
-    else (toJupiter ? element('back') : target.hidden ? element('center') : target).focus();
+    else {
+      (toJupiter ? element('back') : !target.hidden ? target : followPhase === 'active' ? followButton : element('center')).focus();
+      scheduleFollow();
+    }
   }
   requestAnimationFrame(frame);
 }
 
+function hideSensorNotice() {
+  window.clearTimeout(sensorNoticeTimeout);
+  element('sensor-status').hidden = true;
+}
+
 map.addEventListener('pointerdown', (event) => {
+  if (followPhase === 'off') hideSensorNotice();
   if (!moving && state.view === 'jupiter' && event.pointerType === 'touch') {
     map.setPointerCapture(event.pointerId);
     touchPoints.set(event.pointerId, [event.clientX, event.clientY]);
@@ -243,8 +367,15 @@ map.addEventListener('pointerdown', (event) => {
     }
     return;
   }
-  if (moving || state.view !== 'sky' || !event.isPrimary || event.button !== 0) return;
-  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, camera: { ...camera }, dragged: false };
+  if (moving || state.view !== 'sky' || event.button !== 0) return;
+  if (followPhase === 'active') {
+    heldPointers.add(event.pointerId);
+    window.clearTimeout(holdTimeout);
+    stopFollowingFrames();
+    return;
+  }
+  if (!event.isPrimary) return;
+  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, angles: anglesFromVector(camera.forward), dragged: false };
 });
 function pinchDistance() {
   const [[ax, ay], [bx, by]] = touchPoints.values();
@@ -257,17 +388,18 @@ map.addEventListener('pointermove', (event) => {
     if (pinch && touchPoints.size === 2) setZoom(pinch.zoom * pinchDistance() / pinch.distance);
     return;
   }
-  if (!gesture || gesture.id !== event.pointerId) return;
+  if (followPhase === 'active' || !gesture || gesture.id !== event.pointerId) return;
   const dx = event.clientX - gesture.x;
   const dy = event.clientY - gesture.y;
   if (!gesture.dragged && Math.hypot(dx, dy) < 6) return;
   if (!gesture.dragged) map.setPointerCapture(event.pointerId);
   gesture.dragged = true;
   const degrees = 72 / canvas.clientWidth;
-  const horizontalScale = Math.max(.2, Math.cos(gesture.camera.altitude * Math.PI / 180));
+  const horizontalScale = Math.max(.2, Math.cos(gesture.angles.altitude * Math.PI / 180));
   const azimuthDelta = dx * degrees / horizontalScale * (state.mirrored ? -1 : 1);
-  camera.azimuth = ((gesture.camera.azimuth - azimuthDelta) % 360 + 360) % 360;
-  camera.altitude = Math.max(-90, Math.min(90, gesture.camera.altitude + dy * degrees));
+  const azimuth = ((gesture.angles.azimuth - azimuthDelta) % 360 + 360) % 360;
+  const altitude = Math.max(-90, Math.min(90, gesture.angles.altitude + dy * degrees));
+  camera = cameraFromAngles(azimuth, altitude);
   lastTap = -Infinity;
   scheduleRender();
 });
@@ -281,6 +413,23 @@ for (const name of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointerca
     if (gesture?.id === event.pointerId) gesture = undefined;
   });
 }
+function resumeFollow() {
+  const wait = holdUntil - performance.now();
+  if (wait > 0) holdTimeout = window.setTimeout(resumeFollow, Math.ceil(wait));
+  else {
+    holdTimeout = 0;
+    scheduleFollow();
+  }
+}
+
+for (const name of ['pointerup', 'pointercancel']) {
+  window.addEventListener(name, ({ pointerId }) => {
+    if (!heldPointers.delete(pointerId) || heldPointers.size) return;
+    holdUntil = performance.now() + 420;
+    holdTimeout = window.setTimeout(resumeFollow, 420);
+  });
+}
+
 target.addEventListener('click', (event) => {
   if (moving || state.view !== 'sky') return;
   const now = performance.now();
@@ -316,7 +465,7 @@ zoomReset.addEventListener('click', () => {
   zoomIn.focus();
 });
 element('center').addEventListener('click', () => {
-  camera = { azimuth: system.azimuth, altitude: system.altitude };
+  camera = cameraFromAngles(system.azimuth, system.altitude);
   render();
   target.focus();
 });
@@ -432,7 +581,17 @@ element('forget-location').addEventListener('click', () => {
 });
 
 window.setInterval(tick, 250);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    heldPointers.clear();
+    holdUntil = 0;
+    window.clearTimeout(holdTimeout);
+    stopFollowingFrames();
+  } else {
+    tick();
+    scheduleFollow();
+  }
+});
 applyNight();
 new ResizeObserver(render).observe(map);
 render();

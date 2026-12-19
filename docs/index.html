@@ -49,9 +49,15 @@
       <button id="target-mars" class="planet-target" type="button" aria-label="Mars auswählen" aria-pressed="false" hidden>●</button>
       <button id="target-saturn" class="planet-target" type="button" aria-label="Saturn auswählen" aria-pressed="false" hidden>●</button>
       <p id="direction"></p>
-      <p id="status" role="status">Himmel wird berechnet …</p>
+      <div id="map-notices">
+        <p id="sensor-status" role="status" hidden></p>
+        <p id="compass-hint" role="status" hidden>Kompass springt: Handy als Acht bewegen.</p>
+        <p id="status" role="status">Himmel wird berechnet …</p>
+      </div>
+      <div id="guide" hidden aria-hidden="true"><span id="guide-arrow">↑</span><span id="guide-distance"></span></div>
     </div>
     <section aria-label="Steuerung">
+      <button id="follow" type="button" aria-pressed="false">Zeigemodus</button>
       <button id="center" type="button">Jupiter zentrieren</button>
       <button id="fly" type="button" hidden>Zu Jupiter fliegen</button>
       <button id="back" type="button" hidden>Zurück zum Himmel</button>
@@ -95,7 +101,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.1.0</footer>
+    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.2.0</footer>
   </main>
 </body>
 </html>

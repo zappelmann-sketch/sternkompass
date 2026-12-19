@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BOCHUM } from '../docs/js/himmel/jupiter.mjs';
-import { anglesFromVector, cameraFromAngles, project, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
+import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
 import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
 import { starsAt } from '../docs/js/himmel/sterne.mjs';
 
@@ -70,4 +70,52 @@ test('Südhalbkugel: Sternlage und topozentrische Mondparallaxe hängen vom Ort 
   assert.ok(rise > date);
   const jupiter = planetsAt(rise, site).find(({ id }) => id === 'jupiter');
   near(jupiter.altitude, 0, .003);
+});
+
+test('Gerätelage stimmt in allen 50 Fällen mit der unabhängigen Referenz überein', () => {
+  for (const sample of reference('lage.json').faelle) {
+    const camera = cameraFromDevice(sample.alpha, sample.beta, sample.gamma, sample.bildschirm);
+    for (const [actual, expected] of [[camera.forward, sample.blick], [camera.right, sample.rechts], [camera.up, sample.oben]]) {
+      for (const [i, component] of ['x', 'y', 'z'].entries()) near(actual[component], expected[i], 6e-8);
+    }
+  }
+});
+
+test('Quaternionen interpolieren auf kurzem Weg über Nord und über den Zenit', () => {
+  const midpoint = interpolateCamera(cameraFromAngles(359, 20), cameraFromAngles(1, 20), .5);
+  near(midpoint.forward.x, 0);
+  const zenith = interpolateCamera(cameraFromDevice(0, 170, 0), cameraFromDevice(0, 190, 0), .5);
+  near(zenith.forward.z, 1);
+  near(zenith.up.z, 0);
+  near(cameraDistance(cameraFromAngles(0, 0), cameraFromAngles(180, 0)), 180);
+  const axes = [zenith.forward, zenith.right, zenith.up];
+  for (const [index, a] of axes.entries()) {
+    near(Math.hypot(a.x, a.y, a.z), 1);
+    for (const b of axes.slice(index + 1)) near(a.x*b.x + a.y*b.y + a.z*b.z, 0);
+  }
+});
+
+test('80-ms-Glättung halbiert das Testzittern und bleibt unter drei Grad Nachlauf', () => {
+  const center = cameraFromAngles(0, 30);
+  let current = center;
+  let peak = 0;
+  for (let frame = 0; frame < 180; frame++) {
+    current = smoothCamera(current, cameraFromAngles(5 * Math.sin(frame * Math.PI / 3), 30), 1000 / 60);
+    if (frame > 60) peak = Math.max(peak, cameraDistance(center, current));
+  }
+  assert.ok(peak < 2.5, 'Zittern ' + peak + '°');
+  current = cameraFromAngles(0, 0);
+  for (let frame = 1; frame <= 180; frame++) {
+    const target = cameraFromAngles(frame * .5, 0);
+    current = smoothCamera(current, target, 1000 / 60);
+    assert.ok(cameraDistance(current, target) < 3);
+  }
+});
+
+test('Nordversatz ist bei aufrechter Lage und Bildschirmdrehung korrekt', () => {
+  for (const screen of [0, 90, 180, 270]) {
+    const relative = cameraFromDevice(359, 90, 35, screen);
+    const absolute = cameraFromDevice(11, 90, 35, screen);
+    near(northOffset(absolute, relative), 12);
+  }
 });

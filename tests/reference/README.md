@@ -27,13 +27,14 @@ node --test tests/reference/referenz.test.mjs    prüft, ob die Daten die beschr
 node tests/reference/horizons-abruf.mjs          holt die Werte neu von Horizons
 ```
 
-## Stufe 2: Sterne, Planeten und Gerätelage
+## Stufe 2: Sterne, Planeten, Gerätelage und Ausrichten
 
 | Datei | Inhalt | Herkunft |
 |---|---|---|
 | `sterne-bochum.json` | Azimut und Höhe von 24 hellen Sternen | Örter aus Hipparcos, neue Reduktion (van Leeuwen 2007, Credit: ESA), umgerechnet mit [Astropy](https://www.astropy.org/) |
 | `planeten-bochum.json` | Azimut, Höhe und Helligkeit von Sonne, Mond und hellen Planeten | JPL Horizons |
 | `lage.json` | Blickrichtung zu 50 Lagen des Handys (alpha, beta, gamma, Bildschirmwinkel) | aus der Beschreibung in [W3C Device Orientation](https://www.w3.org/TR/orientation-event/) gerechnet, zehn Fälle von Hand nachvollziehbar |
+| `ausrichten.json` | Ausrichten an einem bekannten Stern: 30 Peilungen mit falschem Kompass und falscher Höhe, dazu je eine weitere Lage, die danach stimmen muss | rückwärts aus der richtigen Lage gerechnet |
 
 Ort ist wieder die Sternwarte Bochum, Höhen gelten ohne Lichtbrechung. Zu den vier Zeitpunkten von Test A kommen ein Winterabend (20.12.2026 21:00 UTC) und eine Sommernacht (15.07.2027 22:00 UTC). Als Gegenprobe rechnet `sterne-abruf.py` Jupiters astrometrischen Ort um; das Ergebnis liegt höchstens 0,5″ neben Horizons.
 
@@ -42,4 +43,5 @@ node --test tests/reference/stufe2.test.mjs      prüft die Sollwerte in sich
 node tests/reference/planeten-abruf.mjs          holt Sonne, Mond und Planeten neu von Horizons
 python tests/reference/sterne-abruf.py           rechnet die Sterne neu (braucht astropy)
 python tests/reference/lage-erzeugen.py          rechnet die Lagefälle neu (braucht numpy)
+python tests/reference/ausrichten-erzeugen.py    rechnet die Peilungen neu (braucht numpy)
 ```

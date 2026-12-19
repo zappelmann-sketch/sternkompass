@@ -1,10 +1,12 @@
-const CACHE = 'sternkompass-0.0.8';
+const CACHE = 'sternkompass-0.1.0';
 const scope = new URL(self.registration.scope);
 const index = new URL('index.html', scope).href;
 const assets = new Set([
   'index.html', 'icon.svg', 'manifest.webmanifest', 'css/app.css',
   'js/kern/app.mjs', 'js/kern/plattform.mjs', 'js/himmel/jupiter.mjs',
-  'js/grafik/himmel.mjs', 'js/grafik/globus.mjs',
+  'js/grafik/himmel.mjs', 'js/grafik/globus.mjs', 'js/grafik/sternkarte.mjs',
+  'js/himmel/lage.mjs', 'js/himmel/sterne.mjs', 'js/himmel/planeten.mjs',
+  'daten/hyg-v41/katalog.mjs', 'daten/hyg-v41/LIZENZ.md',
   'daten/mission-v1/jupiter.jpg', 'daten/mission-v1/io.jpg', 'daten/mission-v1/europa.jpg',
   'daten/mission-v1/ganymed.jpg', 'daten/mission-v1/kallisto.jpg', 'daten/mission-v1/LIZENZ.md',
   'vendor/astronomy.mjs',

@@ -1,0 +1,142 @@
+import { project, vectorFromAngles } from '../himmel/lage.mjs';
+
+const CARDINALS = ['N', 'O', 'S', 'W'].map((name, index) => ({
+  name, vector: vectorFromAngles(index * 90, 0),
+}));
+const rings = [0, 30, 60].map((altitude) => Array.from(
+  { length: 121 }, (_, index) => vectorFromAngles(index * 3, altitude),
+));
+const hourLines = Array.from({ length: 8 }, (_, index) => Array.from(
+  { length: 31 }, (_, step) => vectorFromAngles(index * 45, step * 3),
+));
+const DAY_COLORS = ['#9bbaff', '#c4d6ff', '#edf2ff', '#ffe4b9', '#ffc692'];
+const STAR_SIZES = [.72, .92, 1.12, 1.38, 1.68, 2.03];
+const textWidths = new Map();
+let atlas;
+let atlasKey;
+
+function starsForPalette(night, light) {
+  const key = night ? light : 'day';
+  if (atlas && atlasKey === key) return atlas;
+  const colors = night ? ['rgb(' + Math.round(118 + (light - 38) * 2.3) + ',36,36)'] : DAY_COLORS;
+  // A single sprite sheet avoids switching image sources between stars.
+  atlas = document.createElement('canvas');
+  atlas.width = 16 * STAR_SIZES.length;
+  atlas.height = 16 * colors.length;
+  const ctx = atlas.getContext('2d');
+  colors.forEach((color, row) => {
+    ctx.fillStyle = color;
+    STAR_SIZES.forEach((radius, index) => {
+      ctx.globalAlpha = .67 + index * .065;
+      ctx.beginPath();
+      ctx.arc(index * 16 + 8, row * 16 + 8, radius * 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  });
+  atlasKey = key;
+  return atlas;
+}
+
+const inside = ({ x, y, visible }, w, h) => visible && x >= 0 && y >= 0 && x <= w && y <= h;
+
+function paintGround(ctx, camera, width, height, mirrored, night) {
+  ctx.fillStyle = night ? '#0a0000' : '#080d16';
+  const { forward, right, up } = camera;
+  const level = Math.hypot(forward.x, forward.y);
+  if (level < 1e-6) {
+    if (forward.z < 0) ctx.fillRect(0, 0, width, height);
+    return;
+  }
+  // The visible half of the horizon as a polyline: huge arcs are drawn inaccurately by some browsers.
+  const ahead = { x: forward.x / level, y: forward.y / level };
+  const points = [];
+  for (let offset = -90; offset <= 90; offset += 2) {
+    const c = Math.cos(offset * Math.PI / 180), s = Math.sin(offset * Math.PI / 180);
+    points.push(project({ x: ahead.x * c + ahead.y * s, y: ahead.y * c - ahead.x * s, z: 0 }, camera, width, height, mirrored));
+  }
+  // Close the area far outside the screen, on the side of the nadir.
+  const reach = 4 * (width + height) / Math.hypot(right.z, up.z);
+  const dx = -right.z * reach * (mirrored ? -1 : 1), dy = up.z * reach;
+  const first = points[0], last = points.at(-1);
+  ctx.beginPath();
+  ctx.moveTo(first.x + dx, first.y + dy);
+  for (const point of points) ctx.lineTo(point.x, point.y);
+  ctx.lineTo(last.x + dx, last.y + dy);
+  ctx.fill();
+}
+
+export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
+  const locate = (vector) => project(vector, camera, width, height, state.mirrored);
+  const markerPoints = frame.planets.map((planet) => ({ ...planet, ...locate(planet.vector) }));
+  if (ctx.globalAlpha <= 0) return markerPoints;
+
+  function path(points) {
+    ctx.beginPath();
+    let drawing = false;
+    for (const vector of points) {
+      const { x, y, visible } = locate(vector);
+      if (visible && drawing) ctx.lineTo(x, y);
+      else if (visible) ctx.moveTo(x, y);
+      drawing = visible;
+    }
+    ctx.stroke();
+  }
+
+  paintGround(ctx, camera, width, height, state.mirrored, state.night);
+  const alpha = ctx.globalAlpha;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = ink;
+  ctx.globalAlpha = alpha * .12;
+  for (const line of [...rings.slice(1), ...hourLines]) path(line);
+  ctx.globalAlpha = alpha * .55;
+  path(rings[0]);
+  ctx.globalAlpha = alpha;
+
+  const sprites = starsForPalette(state.night, state.light);
+  const labels = [];
+  for (const star of frame.stars) {
+    if (star.vector.z < 0) continue;
+    const point = locate(star.vector);
+    if (!inside(point, width, height)) continue;
+    const size = Math.max(0, Math.min(5, Math.floor(5.5 - star.magnitude)));
+    const color = state.night ? 0 : Math.max(0, Math.min(4, Math.floor(((star.colorIndex ?? .5) + .4) * 2)));
+    ctx.drawImage(sprites, size * 16, color * 16, 16, 16, point.x - 4, point.y - 4, 8, 8);
+    if (star.name) labels.push({ ...point, name: star.name });
+  }
+
+  ctx.font = '12px system-ui';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const occupied = [];
+  const visiblePlanets = markerPoints.filter((point) =>
+    (point.altitude >= 0 || point.id === 'jupiter') && inside(point, width, height));
+  for (const { x, y } of visiblePlanets) {
+    occupied.push({ left: x - 8, right: x + 8, top: y - 8, bottom: y + 8 });
+  }
+
+  function label({ x, y, name }, offset = 7) {
+    if (!textWidths.has(name)) textWidths.set(name, ctx.measureText(name).width);
+    const textWidth = textWidths.get(name);
+    for (const [left, baseline] of [[x + offset, y - 5], [x - textWidth - offset, y - 5], [x + offset, y + 17]]) {
+      const box = { left: left - 2, right: left + textWidth + 2, top: baseline - 12, bottom: baseline + 3 };
+      if (box.left < 4 || box.right > width - 4 || box.top < 37 || box.bottom > height - 38) continue;
+      if (occupied.some((other) => box.left < other.right && box.right > other.left &&
+          box.top < other.bottom && box.bottom > other.top)) continue;
+      occupied.push(box);
+      ctx.strokeStyle = state.night ? '#100000' : '#080d1a';
+      ctx.lineWidth = 2;
+      ctx.strokeText(name, left, baseline);
+      ctx.fillStyle = ink;
+      ctx.fillText(name, left, baseline);
+      return;
+    }
+  }
+
+  for (const point of visiblePlanets) label(point, 11);
+  for (const { name, vector } of CARDINALS) {
+    const point = locate(vector);
+    if (inside(point, width, height)) label({ ...point, name });
+  }
+  for (const star of labels) label(star);
+  return markerPoints;
+}

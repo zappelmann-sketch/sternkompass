@@ -1,16 +1,9 @@
-import { angularDifference } from '../himmel/jupiter.mjs';
+import { cameraFromAngles, project, vectorFromAngles } from '../himmel/lage.mjs';
+import { paintStarChart } from './sternkarte.mjs';
 
 const NAMES = { io: 'Io', europa: 'Europa', ganymed: 'Ganymed', kallisto: 'Kallisto' };
 
-export function skyPoint(azimuth, altitude, camera, width, height, mirrored = false) {
-  const scale = width / 72;
-  return {
-    x: width / 2 + angularDifference(azimuth, camera.azimuth) * scale * (mirrored ? -1 : 1),
-    y: height / 2 - (altitude - camera.altitude) * scale,
-  };
-}
-
-export function paint(canvas, state, system, camera, flight, globe) {
+export function paint(canvas, state, system, camera, flight, globe, frame) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -26,36 +19,18 @@ export function paint(canvas, state, system, camera, flight, globe) {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, width, height);
 
-  const horizon = skyPoint(0, 0, camera, width, height).y;
   const ink = state.night ? 'hsl(0 80% ' + Math.min(state.light, 67) + '%)' : '#dce6fa';
+  const orientation = cameraFromAngles(camera.azimuth, camera.altitude);
   ctx.globalAlpha = 1 - flight;
-  if (horizon < height) {
-    ctx.fillStyle = state.night ? '#100000' : '#080d15';
-    ctx.fillRect(0, horizon, width, height - horizon);
-  }
-  ctx.strokeStyle = ink;
-  ctx.globalAlpha = .19 * (1 - flight);
-  ctx.beginPath();
-  for (let altitude = 0; altitude < 90; altitude += 15) {
-    const { y } = skyPoint(0, altitude, camera, width, height);
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-  }
-  for (let azimuth = 0; azimuth < 360; azimuth += 15) {
-    const { x } = skyPoint(azimuth, 0, camera, width, height, state.mirrored);
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, Math.min(height, horizon));
-  }
-  ctx.stroke();
-
-  const target = skyPoint(system.azimuth, system.altitude, camera, width, height, state.mirrored);
+  const markers = paintStarChart(ctx, frame, orientation, width, height, state, ink);
+  const target = project(vectorFromAngles(system.azimuth, system.altitude), orientation, width, height, state.mirrored);
   let textured = false;
-  if (flight > 0) {
+  if (flight > 0 && target.visible) {
     ctx.globalAlpha = flight;
     textured = paintJupiter(ctx, target, width, height, system, state, ink, flight, globe);
   }
   ctx.globalAlpha = 1;
-  return { ...target, textured };
+  return { ...target, textured, markers };
 }
 
 function paintJupiter(ctx, center, width, height, system, state, ink, flight, globe) {

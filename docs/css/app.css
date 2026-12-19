@@ -48,7 +48,7 @@ button[aria-pressed=true] { color: var(--accent); }
   background: var(--bg);
 }
 canvas { display: block; width: 100%; height: 100%; }
-#target {
+#target, .planet-target {
   position: absolute;
   transform: translate(-50%, -50%);
   background: transparent;
@@ -57,7 +57,7 @@ canvas { display: block; width: 100%; height: 100%; }
   font-size: .85rem;
   text-shadow: 0 0 .65rem currentColor;
 }
-#target[aria-pressed=true] { border-color: currentColor; border-radius: 50%; }
+#target[aria-pressed=true], .planet-target[aria-pressed=true] { border-color: currentColor; border-radius: 50%; }
 #direction, #status {
   pointer-events: none;
   position: absolute;
@@ -120,3 +120,8 @@ a { color: var(--accent); }
   :root[data-night]::-webkit-scrollbar { background: var(--bg); }
   :root[data-night]::-webkit-scrollbar-thumb { background: var(--ink); }
 }
+
+.planet-target { color: var(--planet-color, var(--accent)); }
+:root[data-night] .planet-target { color: var(--accent); }
+#test-mode > summary { color: var(--accent); }
+#location-status { margin-block: .4rem; }

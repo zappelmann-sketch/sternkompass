@@ -42,7 +42,12 @@
     </p>
     <div id="map" aria-label="Interaktive Himmelskarte">
       <canvas aria-hidden="true"></canvas>
-      <button id="target" type="button" aria-label="Jupiter auswählen" aria-pressed="false">●</button>
+      <button id="target" type="button" aria-label="Jupiter auswählen" aria-pressed="false" hidden>●</button>
+      <button id="target-mond" class="planet-target" type="button" aria-label="Mond auswählen" aria-pressed="false" hidden>●</button>
+      <button id="target-merkur" class="planet-target" type="button" aria-label="Merkur auswählen" aria-pressed="false" hidden>●</button>
+      <button id="target-venus" class="planet-target" type="button" aria-label="Venus auswählen" aria-pressed="false" hidden>●</button>
+      <button id="target-mars" class="planet-target" type="button" aria-label="Mars auswählen" aria-pressed="false" hidden>●</button>
+      <button id="target-saturn" class="planet-target" type="button" aria-label="Saturn auswählen" aria-pressed="false" hidden>●</button>
       <p id="direction"></p>
       <p id="status" role="status">Himmel wird berechnet …</p>
     </div>
@@ -58,14 +63,21 @@
         <button id="zoom-in" type="button" aria-label="Vergrößern">+</button>
         <button id="zoom-reset" type="button">Mondübersicht</button>
       </div>
-      <div id="test-times" role="group" aria-label="Testzeit">
-        <span aria-hidden="true">Testzeit</span>
-        <button type="button" aria-pressed="true" data-utc="2027-01-10T01:00:00Z">A</button>
-        <button type="button" aria-pressed="false" data-utc="2027-01-10T23:30:00Z">B1</button>
-        <button type="button" aria-pressed="false" data-utc="2027-01-11T01:15:00Z">B2</button>
-        <button type="button" aria-pressed="false" data-utc="2027-01-11T04:30:00Z">B3</button>
-      </div>
+      <button id="time-now" type="button" aria-pressed="true">Jetzt</button>
+      <button id="my-location" type="button">Mein Standort</button>
+      <button id="forget-location" type="button" hidden>Standort vergessen</button>
+      <details id="test-mode">
+        <summary>Testmodus</summary>
+        <div id="test-times" role="group" aria-label="Testzeit">
+          <span>Sternwarte Bochum</span>
+          <button type="button" aria-pressed="false" data-utc="2027-01-10T01:00:00Z">A</button>
+          <button type="button" aria-pressed="false" data-utc="2027-01-10T23:30:00Z">B1</button>
+          <button type="button" aria-pressed="false" data-utc="2027-01-11T01:15:00Z">B2</button>
+          <button type="button" aria-pressed="false" data-utc="2027-01-11T04:30:00Z">B3</button>
+        </div>
+      </details>
     </section>
+    <p id="location-status" role="status" hidden></p>
     <p id="map-era" hidden>Historische Missionstexturen. Die Lage einzelner Wolkenmerkmale und die Drehlage der Mondtexturen sind illustrativ.</p>
     <details>
       <summary>Bildnachweise</summary>
@@ -75,12 +87,15 @@
       </ul>
       <p>Quelle: JPL Solar System Simulator. Originaldateien: jup0vss1.jpg (Jupiter), jup1vss2.jpg (Io), jup2vss2.jpg (Europa), jup3vss2.jpg (Ganymed), jup4vss2.jpg (Kallisto). Abruf am 18.12.2026.</p>
       <p>Nutzung nach der JPL Image Use Policy mit Bildnachweis. Die Karten wurden als mobile JPEGs mit 720 × 360 Pixeln (Jupiter) und 512 × 256 Pixeln (Monde) gespeichert. Metadaten wurden entfernt.</p>
+      <p>Sterne: HYG Stellar Database 4.1, David Nash (Astronexus), CC BY-SA 4.0. Auswahl bis 5,0 mag, reduzierte Datenspalten, geläufige deutsche Namensformen ergänzt. Abruf am 19.12.2026.</p>
       <p class="credit-links">
+        <a href="https://github.com/astronexus/HYG-Database/blob/3bf37f4b2d5460e1278286320d1d62fab9b493c1/hyg/README.md">HYG-Originalkatalog</a>
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/">HYG-Lizenz</a>
         <a href="https://maps.jpl.nasa.gov/tmaps/jupiter.html">Originalkarten bei JPL</a>
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer>Sternwarte Bochum · <time id="clock"></time> · Version 0.0.8</footer>
+    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.1.0</footer>
   </main>
 </body>
 </html>

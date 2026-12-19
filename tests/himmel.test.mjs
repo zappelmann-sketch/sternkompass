@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { BOCHUM } from '../docs/js/himmel/jupiter.mjs';
+import { anglesFromVector, cameraFromAngles, project, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
+import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
+import { starsAt } from '../docs/js/himmel/sterne.mjs';
+
+const reference = (name) => JSON.parse(readFileSync(new URL('./reference/' + name, import.meta.url), 'utf8'));
+const stars = reference('sterne-bochum.json');
+const planets = reference('planeten-bochum.json');
+const near = (a, b, tolerance = 1e-8) => assert.ok(Math.abs(a - b) <= tolerance, a + ' ≠ ' + b);
+const separation = (a, b) => {
+  const x = vectorFromAngles(a.azimuth, a.altitude);
+  const y = vectorFromAngles(b.azimut, b.hoehe);
+  return 2 * Math.asin(Math.min(1, Math.hypot(x.x - y.x, x.y - y.y, x.z - y.z) / 2)) * (180 / Math.PI);
+};
+
+for (const [label, utc] of Object.entries(stars.zeiten)) {
+  test('HYG und topozentrische Planeten gegen Referenzen · ' + label, () => {
+    const date = new Date(utc);
+    const byHip = new Map(starsAt(date, BOCHUM).map((star) => [star.hip, star]));
+    for (const [name, { hip, lage }] of Object.entries(stars.sterne)) {
+      const actual = byHip.get(hip);
+      assert.ok(actual, name + ' im Katalog');
+      const error = separation(actual, lage[label]);
+      assert.ok(error <= .02, name + ': ' + error + '°');
+    }
+    for (const actual of planetsAt(date, BOCHUM)) {
+      const error = separation(actual, planets.koerper[actual.id].lage[label]) * 3600;
+      assert.ok(error <= (actual.id === 'mond' ? 60 : 30), actual.name + ': ' + error + '″');
+    }
+  });
+}
+
+test('Stereografische Mitte, horizontales Sichtfeld, Abstände und Spiegelung', () => {
+  const camera = cameraFromAngles(0, 0);
+  const look = (azimuth, altitude, mirror) => project(vectorFromAngles(azimuth, altitude), camera, 400, 500, mirror);
+  assert.deepEqual(look(0, 0), { x: 200, y: 250, visible: true });
+  near(look(36, 0).x, 400);
+  near(look(324, 0).x, 0);
+  near(look(18, 0).x - 200, 200 - look(18, 0, true).x);
+  near(look(18, 0).x - 200, 250 - look(0, 18).y);
+  assert.equal(look(181, 0).visible, false);
+});
+
+test('Zenit, gekippte Kamera und Winkel in Ost-Nord-Zenit-Koordinaten', () => {
+  const zenith = cameraFromAngles(137, 90);
+  const center = project(vectorFromAngles(137, 90), zenith, 400, 500);
+  near(center.x, 200);
+  near(center.y, 250);
+  const camera = { ...zenith, right: zenith.up, up: { x: -zenith.right.x, y: -zenith.right.y, z: 0 } };
+  const away = project(vectorFromAngles(317, 70), zenith, 400, 500);
+  const rolled = project(vectorFromAngles(317, 70), camera, 400, 500);
+  near(away.y - 250, 200 - rolled.x);
+  const angles = anglesFromVector(vectorFromAngles(297, -30));
+  near(angles.azimuth, 297);
+  near(angles.altitude, -30);
+});
+
+test('Südhalbkugel: Sternlage und topozentrische Mondparallaxe hängen vom Ort ab', () => {
+  const date = new Date('2027-01-10T01:00:00Z');
+  const south = { latitude: -51.4270239, longitude: 7.1925852, height: 154 };
+  const atSirius = (site) => starsAt(date, site).find(({ hip }) => hip === 32349);
+  assert.ok(atSirius(south).altitude > atSirius(BOCHUM).altitude + 15);
+  const atMoon = (site) => planetsAt(date, site).find(({ id }) => id === 'mond');
+  assert.ok(Math.abs(atMoon(south).altitude - atMoon(BOCHUM).altitude) > 15);
+  const site = { latitude: -33.92, longitude: 18.42, height: 0 };
+  const rise = nextJupiterRise(date, site);
+  assert.ok(rise > date);
+  const jupiter = planetsAt(rise, site).find(({ id }) => id === 'jupiter');
+  near(jupiter.altitude, 0, .003);
+});

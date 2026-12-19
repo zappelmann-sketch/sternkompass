@@ -51,11 +51,16 @@
       <div id="map-top">
         <p id="direction"></p>
         <section id="align-panel" aria-label="Objekt zum Ausrichten wählen" hidden>
-          <p>Welches Objekt peilst du an?</p>
+          <div class="align-caption">
+            <p>Welches Objekt peilst du an?</p>
+            <button id="align-reset" type="button" aria-label="Ausrichtung zurücksetzen" hidden>Zurücksetzen</button>
+          </div>
           <div id="align-options" role="group" aria-label="Helle Objekte"></div>
         </section>
       </div>
+      <span id="second-ring" aria-hidden="true" hidden></span>
       <span id="crosshair" aria-hidden="true" hidden></span>
+      <span id="pointing-countdown" aria-label="Selbstauslöser läuft" hidden></span>
       <div id="map-notices">
         <p id="pointing-status" role="status" hidden></p>
         <p id="sensor-status" role="status" hidden></p>
@@ -64,10 +69,12 @@
         <div id="align-actions" class="pointing-buttons" aria-label="Ausrichtung bestätigen" hidden>
           <button id="align-set" type="button" disabled>Stern ist im Fadenkreuz</button>
           <button id="align-cancel" type="button">Abbrechen</button>
-          <button id="align-reset" type="button" hidden>Ausrichtung zurücksetzen</button>
+          <button id="align-timer" type="button" disabled>In 5 s</button>
         </div>
         <div id="second-actions" class="pointing-buttons" aria-label="Zweitstern messen" hidden>
+          <strong id="second-target"></strong>
           <button id="second-measure" type="button" hidden>Messen</button>
+          <button id="second-timer" type="button" hidden>In 5 s</button>
           <button id="second-other" type="button" hidden>Anderer Stern</button>
         </div>
       </div>
@@ -128,7 +135,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.3.0</footer>
+    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.3.1</footer>
   </main>
 </body>
 </html>

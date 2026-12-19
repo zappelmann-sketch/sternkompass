@@ -1,10 +1,13 @@
-import { alignCamera, angleBetween, applyAlignment, pointingResidual, secondStars } from '../himmel/ausrichten.mjs';
+import { alignCamera, alignmentObjects, angleBetween, applyAlignment, classifyMeasurement, secondStars, suggestFirstStar } from '../himmel/ausrichten.mjs';
 import { anglesFromVector, meanCamera } from '../himmel/lage.mjs';
 
-const BRIGHT_PLANETS = new Set(['jupiter', 'mars', 'saturn', 'venus']);
 const WINDOW_MS = 400;
-const HISTORY_MS = 1000;
+const TIMER_WINDOW_MS = 1000;
+const HISTORY_MS = 2000;
+const TIMER_MS = 5000;
 const CHOICE_INTERVAL = 500;
+const NO_SECOND = 'Kein geeigneter Stern. Der Test bleibt offen.';
+const NOT_COUNTED = 'über 10° daneben, nicht gewertet';
 const degrees = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 const degree = (number) => degrees.format(Math.abs(number) < .05 ? 0 : number).replace('-', '−') + '°';
 const sourceName = (source) => source === 'absolute' ? 'absolut' : 'relativ';
@@ -19,7 +22,12 @@ export function formatPointingReport(version, utc, sessions) {
       'Acht-Hinweis: ' + (session.hint ? 'ja' : 'nein'));
     if (!session.measurements.length) lines.push('Zweitstern-Test offen.');
     for (const [index, result] of session.measurements.entries()) {
-      lines.push('Messung ' + (index + 1) + ': ' + result.name + ' · Abstand: ' + degree(result.separation),
+      const measurement = 'Messung ' + (index + 1) + ': ' + result.name;
+      if (result.counted === false) {
+        lines.push(measurement + ' · ' + NOT_COUNTED);
+        continue;
+      }
+      lines.push(measurement + ' · Abstand: ' + degree(result.separation),
         'Rest gesamt: ' + degree(result.total) + ' · waagerecht: ' + degree(result.horizontal) +
         ' · in der Höhe: ' + degree(result.vertical),
         'Bildschirmwinkel: ' + degree(result.screenAngle) + ' · Acht-Hinweis: ' + (result.hint ? 'ja' : 'nein'));
@@ -43,6 +51,9 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   const secondButton = element('second-star');
   const measurementsBlock = element('second-test-controls');
   const measureButton = element('second-measure');
+  const alignTimer = element('align-timer');
+  const secondTimer = element('second-timer');
+  const countdownLabel = element('pointing-countdown');
   const copy = element('copy-report');
   const fallback = element('report-text');
   const samples = [];
@@ -63,8 +74,10 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   const choiceTouches = new Set();
   let secondKey;
   let candidates = [];
+  let firstSuggestion;
   let resultText = '';
   let lastShownSecond;
+  let countdown;
 
   function message(value) {
     error.hidden = !value;
@@ -79,12 +92,12 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     scheduleChoices();
   }
 
-  function capture(stamp) {
+  function capture(stamp, windowMs = WINDOW_MS) {
     const now = performance.now();
     const time = Number.isFinite(stamp) && stamp >= now - HISTORY_MS && stamp <= now ? stamp : now;
     const last = samples.findLast((sample) => sample.time <= time);
     if (!last) return null;
-    const start = time - WINDOW_MS;
+    const start = time - windowMs;
     const weighted = [];
     for (let i = 0; i < samples.length; i++) {
       const current = samples[i];
@@ -108,6 +121,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       const reading = event.detail > 0 && pointer ? press : capture();
       pointer = false;
       press = undefined;
+      cancelCountdown();
       if (!reading || !isSky()) return;
       if (reading.source !== source) {
         message('Kompassquelle geändert. Bitte erneut peilen.');
@@ -117,20 +131,70 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       action(reading);
     });
   }
+  function cancelCountdown() {
+    if (!countdown) return;
+    window.clearTimeout(countdown.timeout);
+    countdown = undefined;
+    countdownLabel.hidden = true;
+  }
+
+  function startCountdown(kind, action) {
+    cancelCountdown();
+    const timer = { kind, due: performance.now() + TIMER_MS, timeout: 0 };
+    countdown = timer;
+    function tick() {
+      if (countdown !== timer) return;
+      if (document.hidden || !isSky()) return cancelCountdown();
+      const remaining = timer.due - performance.now();
+      if (remaining > 0) {
+        const seconds = Math.ceil(remaining / 1000);
+        countdownLabel.textContent = String(seconds);
+        countdownLabel.hidden = false;
+        timer.timeout = window.setTimeout(tick, Math.ceil(remaining - (seconds - 1) * 1000));
+      } else {
+        const reading = capture(undefined, TIMER_WINDOW_MS);
+        cancelCountdown();
+        if (!reading) return;
+        try {
+          navigator.vibrate?.(70);
+        } catch {
+          // A vibration is optional; the visible result is the feedback.
+        }
+        action(reading);
+      }
+    }
+    tick();
+    onChange();
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelCountdown();
+  });
+
   function lookup(frame, key) {
     return frame?.planets.find((object) => keyOf(object) === key) ??
       frame?.stars.find((object) => keyOf(object) === key);
   }
 
+  function missingSecondText() {
+    return NO_SECOND + (firstSuggestion
+      ? ' Richte an ' + firstSuggestion.first.name + ' aus, dann geht ' + firstSuggestion.second.name + '.'
+      : '');
+  }
+
   function showSecond() {
     const current = candidates.find((candidate) => keyOf(candidate) === secondKey);
-    const status = current?.name ?? 'Kein geeigneter Stern. Der Test bleibt offen.';
+    const status = current?.name ?? missingSecondText();
+    const targetLabel = element('second-target');
+    const label = current ? 'Ziel: ' + current.name : '';
+    if (targetLabel.textContent !== label) targetLabel.textContent = label;
     if (lastShownSecond !== status) {
       element('second-star-name').textContent = status;
       lastShownSecond = status;
     }
     element('second-other').hidden = !activeTest || candidates.length < 2;
     measureButton.hidden = !activeTest || !current;
+    secondTimer.hidden = measureButton.hidden;
     return current;
   }
 
@@ -140,8 +204,14 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     if (!alignment) return;
     const first = lookup(frame, alignment.key);
     candidates = first ? secondStars(frame.stars, first.vector).filter(({ name }) => name) : [];
+    firstSuggestion = candidates.length ? null : suggestFirstStar(frame.stars, frame.planets);
+    const previous = secondKey;
     if (!candidates.some((candidate) => keyOf(candidate) === secondKey)) secondKey = candidates[0] && keyOf(candidates[0]);
-    showSecond();
+    const current = showSecond();
+    if (activeTest && previous !== secondKey) {
+      if (countdown?.kind === 'second') cancelCountdown();
+      message(current ? 'Peile ' + current.name + ' an und tippe auf Messen.' : missingSecondText());
+    }
   }
 
   function render(sky) {
@@ -150,7 +220,6 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     element('align-reset').hidden = !alignment || !sky;
     panel.hidden = !open || !sky;
     alignControls.hidden = panel.hidden;
-    alignControls.toggleAttribute('data-reset', !!alignment);
     element('status').hidden = sky && (open || activeTest);
     element('crosshair').hidden = !sky || (!open && !(activeTest && secondKey));
     map.toggleAttribute('data-pointing', open && sky);
@@ -164,6 +233,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     copy.hidden = !sessions.length || !sky;
     element('second-result').hidden = !resultText || !sky;
     if (!sky) {
+      cancelCountdown();
       message('');
       fallback.hidden = true;
     }
@@ -174,6 +244,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     activeTest = false;
     secondKey = undefined;
     candidates = [];
+    firstSuggestion = undefined;
     resultText = '';
     lastShownSecond = undefined;
     closePanel();
@@ -184,6 +255,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
 
   function setSource(next) {
     if (source === next) return;
+    cancelCountdown();
     source = next;
     samples.length = 0;
     hint = false;
@@ -195,6 +267,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   }
 
   function closePanel() {
+    cancelCountdown();
     open = false;
     choicePointers.clear();
     choiceTouches.clear();
@@ -219,9 +292,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     const current = samples.at(-1);
     if (!current || !skyFrame) return;
     lastChoiceUpdate = performance.now();
-    const available = [...skyFrame.planets.filter(({ id }) => BRIGHT_PLANETS.has(id)),
-      ...skyFrame.stars.filter(({ name, magnitude }) => name && magnitude < 1.5)]
-      .filter(({ altitude }) => altitude > 15);
+    const available = alignmentObjects(skyFrame.stars, skyFrame.planets);
     const view = corrected(current.camera).forward;
     const height = anglesFromVector(view).altitude;
     const distance = (object) => source === 'absolute' || alignment
@@ -251,11 +322,13 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
 
   function openPanel() {
     if (!samples.length || !skyFrame) return;
+    cancelCountdown();
     selectedKey = undefined;
     protectChoiceUntil = 0;
     options.inert = true;
     for (const option of options.querySelectorAll('button')) option.setAttribute('aria-pressed', 'false');
     element('align-set').disabled = true;
+    alignTimer.disabled = true;
     message('');
     open = true;
     scheduleChoices();
@@ -291,8 +364,10 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   options.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-key]');
     if (!button) return;
+    if (selectedKey !== button.dataset.key) cancelCountdown();
     selectedKey = button.dataset.key;
     element('align-set').disabled = false;
+    alignTimer.disabled = false;
     for (const option of options.querySelectorAll('button')) {
       option.setAttribute('aria-pressed', String(option === button));
     }
@@ -306,7 +381,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   });
   element('align-reset').addEventListener('click', reset);
 
-  withCapture(element('align-set'), (reading) => {
+  function alignReading(reading) {
     if (!open || !source) return;
     const star = lookup(reading.frame, selectedKey);
     if (!star) return;
@@ -330,44 +405,62 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     message('');
     onCalibration(reading.camera);
     alignButton.focus({ preventScroll: true });
+  }
+  withCapture(element('align-set'), alignReading);
+  alignTimer.addEventListener('click', () => {
+    if (open && selectedKey && isSky()) startCountdown('align', alignReading);
   });
 
   secondButton.addEventListener('click', () => {
     if (!alignment || open) return;
+    cancelCountdown();
     activeTest = !activeTest;
     const target = showSecond();
     if (activeTest) map.scrollIntoView({ block: 'nearest' });
     message(activeTest ? (target ? 'Peile ' + target.name + ' an und tippe auf Messen.'
-      : 'Kein geeigneter Stern. Der Test bleibt offen.') : '');
+      : missingSecondText()) : '');
     onChange();
   });
 
   element('second-other').addEventListener('click', () => {
     if (!activeTest || candidates.length < 2) return;
+    cancelCountdown();
     const index = candidates.findIndex((star) => keyOf(star) === secondKey);
     secondKey = keyOf(candidates[(index + 1) % candidates.length]);
     message('Peile ' + showSecond().name + ' an und tippe auf Messen.');
     onChange();
   });
 
-  withCapture(measureButton, (reading) => {
+  function measureReading(reading) {
     if (!alignment || open || !activeTest) return;
     const star = lookup(reading.frame, secondKey);
     const first = lookup(reading.frame, alignment.key);
     if (!star || !first || !secondStars([star], first.vector).length) {
-      message('Kein geeigneter Stern. Der Test bleibt offen.');
+      message(missingSecondText());
       onChange();
       return;
     }
-    const residual = pointingResidual(corrected(reading.camera), star.vector);
-    alignment.measurements.push({ name: star.name, separation: angleBetween(first.vector, star.vector),
-      total: residual.total, horizontal: residual.horizontal, vertical: residual.vertical,
-      screenAngle: reading.screenAngle, hint });
-    resultText = star.name + ' · Rest ' + degree(residual.total) + ' · waagerecht ' +
-      degree(residual.horizontal) + ' · in der Höhe ' + degree(residual.vertical);
+    const residual = classifyMeasurement(corrected(reading.camera), star, reading.frame.stars, reading.frame.planets);
+    if (residual.counted) {
+      alignment.measurements.push({ name: star.name, separation: angleBetween(first.vector, star.vector),
+        total: residual.total, horizontal: residual.horizontal, vertical: residual.vertical,
+        screenAngle: reading.screenAngle, hint });
+      resultText = star.name + ' · Rest ' + degree(residual.total) + ' · waagerecht ' +
+        degree(residual.horizontal) + ' · in der Höhe ' + degree(residual.vertical);
+      message(resultText);
+    } else {
+      alignment.measurements.push({ name: star.name, counted: false });
+      resultText = star.name + ' · ' + NOT_COUNTED;
+      message(residual.otherName
+        ? 'Das sieht nach ' + residual.otherName + ' aus. Gesucht ist ' + star.name + ': Folge dem Pfeil bis zum Ring.'
+        : 'Weit neben ' + star.name + '. Folge dem Pfeil bis zum Ring und miss noch einmal.');
+    }
     element('second-result').textContent = resultText;
-    message(resultText);
     onChange();
+  }
+  withCapture(measureButton, measureReading);
+  secondTimer.addEventListener('click', () => {
+    if (activeTest && secondKey && !open && isSky()) startCountdown('second', measureReading);
   });
 
   copy.addEventListener('click', async () => {

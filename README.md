@@ -4,7 +4,7 @@ Eine Himmelskarte fürs Handy, die direkt im Browser läuft. Man hält das Handy
 
 **[Zur App](https://zappelmann-sketch.github.io/sternkompass/)** · [Spezifikation](konzept/spezifikation.md) · [Mitmachen](CONTRIBUTING.md)
 
-> Stand: Stufe 1 ist fertig, Stufe 2 in Arbeit. Die Karte zeigt den Himmel von jetzt mit Sternen, Mond und Planeten, auf Wunsch für den eigenen Standort. Im Zeigemodus folgt sie der Ausrichtung des Handys, sonst bewegt man sie durch Wischen. Weil der Kompass im Handy oft mehrere Grad danebenliegt, lässt sich die Karte an einem bekannten Stern ausrichten und an einem zweiten nachmessen. Als Nächstes folgt der Feldtest unter freiem Himmel.
+> Stand: Stufe 1 ist fertig, Stufe 2 in Arbeit. Die Karte zeigt den Himmel von jetzt mit Sternen, Mond und Planeten, auf Wunsch für den eigenen Standort. Im Zeigemodus folgt sie der Ausrichtung des Handys, sonst bewegt man sie durch Wischen. Weil der Kompass im Handy oft mehrere Grad danebenliegt, lässt sich die Karte an einem bekannten Stern ausrichten und an einem zweiten nachmessen, auf Wunsch mit Selbstauslöser. Der Feldtest unter freiem Himmel läuft.
 
 ## Was entsteht
 

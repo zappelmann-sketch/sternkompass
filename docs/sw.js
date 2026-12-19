@@ -1,4 +1,4 @@
-const CACHE = 'sternkompass-0.3.0';
+const CACHE = 'sternkompass-0.3.1';
 const scope = new URL(self.registration.scope);
 const index = new URL('index.html', scope).href;
 const assets = new Set([

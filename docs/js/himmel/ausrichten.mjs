@@ -1,6 +1,7 @@
 import { anglesFromVector } from './lage.mjs';
 
 const DEG = Math.PI / 180;
+const BRIGHT_PLANETS = new Set(['jupiter', 'mars', 'saturn', 'venus']);
 const turn = (angle) => ((angle + 540) % 360) - 180;
 
 export function angleBetween(a, b) {
@@ -63,4 +64,43 @@ export function pointingResidual(camera, starVector) {
     horizontal: turn(actual.azimuth - expected.azimuth) * Math.cos(expected.altitude * DEG),
     vertical: actual.altitude - expected.altitude,
   };
+}
+
+function brightObjects(stars, planets, magnitude) {
+  return [
+    ...planets.filter(({ id }) => BRIGHT_PLANETS.has(id)),
+    ...stars.filter((star) => star.name && star.magnitude < magnitude),
+  ];
+}
+
+export function alignmentObjects(stars, planets) {
+  return brightObjects(stars, planets, 1.5).filter(({ altitude }) => altitude > 15);
+}
+
+export function suggestFirstStar(stars, planets) {
+  const suitableSeconds = stars.filter(({ name, magnitude, altitude }) =>
+    name && magnitude < 1.5 && altitude >= 20);
+  const firsts = alignmentObjects(stars, planets).sort((a, b) => b.altitude - a.altitude);
+  for (const first of firsts) {
+    const [second] = secondStars(suitableSeconds, first.vector);
+    if (second) return { first, second };
+  }
+  return null;
+}
+
+export function classifyMeasurement(camera, target, stars, planets) {
+  const residual = pointingResidual(camera, target.vector);
+  if (residual.total <= 10 + 1e-10) return { counted: true, ...residual };
+
+  let nearest = 5 + 1e-10;
+  let otherName;
+  for (const object of brightObjects(stars, planets, 2.2)) {
+    if (object.name === target.name) continue;
+    const distance = angleBetween(camera.forward, object.vector);
+    if (distance < nearest) {
+      nearest = distance;
+      otherName = object.name;
+    }
+  }
+  return { counted: false, otherName };
 }

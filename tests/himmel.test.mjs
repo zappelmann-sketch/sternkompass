@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { BOCHUM } from '../docs/js/himmel/jupiter.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
 import { formatPointingReport } from '../docs/js/kern/peilung.mjs';
-import { alignCamera, applyAlignment, angleBetween, pointingResidual, secondStars } from '../docs/js/himmel/ausrichten.mjs';
+import { alignCamera, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, secondStars, suggestFirstStar } from '../docs/js/himmel/ausrichten.mjs';
 import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
 import { starsAt } from '../docs/js/himmel/sterne.mjs';
 
@@ -167,17 +167,46 @@ test('Zeitgewichtetes Kameramittel behandelt Nord als stetige Richtung', () => {
 test('Testbericht exportiert nur freigegebene Felder und alle Zweitsternmessungen', () => {
   const concealed = { latitude: 51.12345, longitude: 7.98765, azimuth: 66.54321, altitude: 34.56789, ua: 'secret-user-agent' };
   const entry = { ...concealed, name: 'Sirius', separation: 67, total: 1.4, horizontal: -.1, vertical: 1.4, screenAngle: 90, hint: false };
-  const report = formatPointingReport('0.3.0', '2027-01-11T01:15:10Z', [{
+  const report = formatPointingReport('0.3.1', '2027-01-11T01:15:10Z', [{
     ...concealed, name: 'Jupiter', source: 'relative', correction: { yaw: 12, pitch: 2 },
     utc: '2027-01-11T01:15:00Z', hint: true, screenAngle: 0,
-    measurements: [entry, { ...entry, name: 'Regulus' }],
+        measurements: [entry, { ...entry, name: 'Regulus' },
+      { ...concealed, name: 'Capella', counted: false, otherName: 'Beteigeuze', total: 90.123, horizontal: 18.345, vertical: 77.3 }],
   }]);
-  assert.match(report, /App-Version: 0.3.0/);
+  assert.match(report, /App-Version: 0.3.1/);
   assert.match(report, /Quelle: relativ/);
   assert.match(report, /Alter der Ausrichtung: 10 s/);
   assert.match(report, /Kompasskorrektur: 12,0° · Höhenkorrektur: 2,0°/);
   assert.match(report, /Rest gesamt: 1,4° · waagerecht: −0,1° · in der Höhe: 1,4°/);
   assert.match(report, /Messung 1: Sirius/);
   assert.match(report, /Messung 2: Regulus/);
+  assert.equal(report.split('\n').at(-1), 'Messung 3: Capella · über 10° daneben, nicht gewertet');
+  assert.doesNotMatch(report, /Beteigeuze|90,1|18,3|77,3/);
   for (const value of Object.values(concealed)) assert.ok(!report.includes(String(value)));
+});
+
+test('Zweitsternmessung wertet bis 10° und erkennt andere helle Objekte bis 5°', () => {
+  const target = { name: 'Regulus', vector: vectorFromAngles(0, 0) };
+  const misidentified = { name: 'Beteigeuze', magnitude: 2.19, vector: vectorFromAngles(60, 0) };
+  const faint = { name: 'Zu schwach', magnitude: 2.2, vector: vectorFromAngles(65, 0) };
+  const jupiter = { id: 'jupiter', name: 'Jupiter', vector: vectorFromAngles(80, 0) };
+  const accepted = classifyMeasurement(cameraFromAngles(10, 0), target, [], []);
+  assert.equal(accepted.counted, true);
+  near(accepted.total, 10);
+  assert.deepEqual(classifyMeasurement(cameraFromAngles(65, 0), target, [misidentified, faint], []),
+    { counted: false, otherName: 'Beteigeuze' });
+  assert.deepEqual(classifyMeasurement(cameraFromAngles(65.01, 0), target, [misidentified, faint], []),
+    { counted: false, otherName: undefined });
+  assert.deepEqual(classifyMeasurement(cameraFromAngles(81, 0), target, [], [jupiter]),
+    { counted: false, otherName: 'Jupiter' });
+});
+
+test('Alternativer erster Stern ist das höchste geeignete Objekt mit Zweitstern', () => {
+  const high = { name: 'Hoch', magnitude: .4, altitude: 70, vector: vectorFromAngles(0, 70) };
+  const bright = { name: 'Zweiter', magnitude: .2, altitude: 20, vector: vectorFromAngles(0, 20) };
+  const jupiter = { id: 'jupiter', name: 'Jupiter', altitude: 50, vector: vectorFromAngles(90, 50) };
+  const lower = { name: 'Tiefer', magnitude: .8, altitude: 44, vector: vectorFromAngles(95, 44) };
+  const invisible = { id: 'venus', name: 'Venus', altitude: 15, vector: vectorFromAngles(180, 15) };
+  assert.deepEqual(suggestFirstStar([high, bright, lower], [invisible, jupiter]), { first: jupiter, second: bright });
+  assert.equal(suggestFirstStar([high], [invisible]), null);
 });

@@ -135,10 +135,10 @@ function levelCamera(basis) {
   return cameraFromAngles(azimuth, altitude);
 }
 
-function renderGuide(active, point, vector) {
+function renderGuide(active, point, vector, covered = false) {
   const { clientWidth: width, clientHeight: height } = canvas;
   const { x, y, visible } = point;
-  guide.hidden = !active || !width || !height || (visible && x >= 0 && x <= width && y >= 0 && y <= height);
+  guide.hidden = !active || !width || !height || (!covered && visible && x >= 0 && x <= width && y >= 0 && y <= height);
   if (guide.hidden) return;
   const component = ({ x, y, z }) => x * vector.x + y * vector.y + z * vector.z;
   const mirror = state.mirrored ? -1 : 1;
@@ -165,6 +165,12 @@ function renderGuide(active, point, vector) {
       Math.abs(guideY - height / 2) < halfHeight + 19) {
     // Keep the bearing arrow but move its box to a free side of the crosshair.
     guideX = horizontal < 0 ? halfWidth + 8 : width - halfWidth - 8;
+  }
+  const countdown = element('pointing-countdown');
+  if (!countdown.hidden && guideX - halfWidth < countdown.offsetLeft + countdown.offsetWidth + 4 &&
+      guideY + halfHeight > height / 2 - countdown.offsetHeight / 2 - 4 &&
+      guideY - halfHeight < height / 2 + countdown.offsetHeight / 2 + 4) {
+    guideX = width - halfWidth - 8;
   }
   guide.style.left = guideX + 'px';
   guide.style.top = guideY + 'px';
@@ -232,9 +238,24 @@ function render() {
       .filter(Boolean).join(' · '));
   const other = pointing.target;
   const guideVector = other?.vector ?? vectorFromAngles(system.azimuth, system.altitude);
-  const guidePoint = other ? project(guideVector, camera, canvas.clientWidth, canvas.clientHeight, state.mirrored) : point;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const guidePoint = other ? project(guideVector, camera, width, height, state.mirrored) : point;
+  const ring = element('second-ring');
+  let showRing = false;
+  if (other && sky && !moving && guidePoint.visible && guidePoint.x >= 0 && guidePoint.x <= width) {
+    const top = element('map-top');
+    const bottom = element('map-notices');
+    const radius = 22;
+    showRing = guidePoint.y - radius >= top.offsetTop + top.offsetHeight &&
+      guidePoint.y + radius <= bottom.offsetTop;
+    if (showRing) {
+      ring.style.left = guidePoint.x + 'px';
+      ring.style.top = guidePoint.y + 'px';
+    }
+  }
+  ring.hidden = !showRing;
   renderGuide(following && state.headingKnown && sky && !moving && !pointing.aligning &&
-    (!pointing.testing || !!other), guidePoint, guideVector);
+    (!pointing.testing || !!other), guidePoint, guideVector, !!other && ring.hidden);
   const clock = element('clock');
   if (clock.dateTime !== state.utc) {
     clock.dateTime = state.utc;
@@ -301,7 +322,7 @@ function followCamera(now) {
 }
 
 pointing = createPointing({
-  element, version: '0.3.0', onChange: render,
+  element, version: '0.3.1', onChange: render,
   isSky: () => !moving && state.view === 'sky',
   onCalibration(aim) {
     if (aim) sensor.lockSource();

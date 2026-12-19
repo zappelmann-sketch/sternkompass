@@ -152,8 +152,15 @@ export function createGlobeRenderer(onChange) {
 
       const canvas = surface.canvas;
       if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels;
-      surface.globalCompositeOperation = 'copy';
-      surface.drawImage(sprite, 0, 512 - pixels, pixels, pixels, 0, 0, pixels, pixels);
+      // Firefox may return the previous WebGL frame via drawImage, which would then stay cached.
+      const image = surface.createImageData(pixels, pixels);
+      const rows = new Uint8Array(image.data.length);
+      const stride = pixels * 4;
+      gl.readPixels(0, 0, pixels, pixels, gl.RGBA, gl.UNSIGNED_BYTE, rows);
+      for (let row = 0; row < pixels; row++) {
+        image.data.set(rows.subarray((pixels - 1 - row) * stride, (pixels - row) * stride), row * stride);
+      }
+      surface.putImageData(image, 0, 0);
       if (gl.isContextLost()) return false;
       entry = { surface, pixels, night, light, mirrored, system };
       rendered.set(id, entry);

@@ -1,0 +1,721 @@
+{
+  "beschreibung": "Unabhängige Sollwerte heller Sterne für Stufe 2. Erzeugt mit tests/reference/sterne-abruf.py, nicht von Hand ändern.",
+  "quelle": {
+    "katalog": "Hipparcos, neue Reduktion (van Leeuwen 2007), Credit: ESA, https://www.cosmos.esa.int/web/hipparcos/hipparcos-2",
+    "rechnung": "Astropy 8.0.3",
+    "abgerufen": "2026-12-19"
+  },
+  "ort": {
+    "name": "Sternwarte Bochum (öffentlicher Referenzort)",
+    "breite": 51.4270239,
+    "laenge": 7.1925852,
+    "hoehe": 154
+  },
+  "einheiten": "Grad. Azimut ab Nord über Ost, Höhe ohne Lichtbrechung der Atmosphäre",
+  "zeiten": {
+    "A": "2027-01-10T01:00:00Z",
+    "B1": "2027-01-10T23:30:00Z",
+    "B2": "2027-01-11T01:15:00Z",
+    "B3": "2027-01-11T04:30:00Z",
+    "Winterabend": "2026-12-20T21:00:00Z",
+    "Sommernacht": "2027-07-15T22:00:00Z"
+  },
+  "sterne": {
+    "Sirius": {
+      "hip": 32349,
+      "lage": {
+        "A": {
+          "azimut": 209.97489,
+          "hoehe": 16.97845
+        },
+        "B1": {
+          "azimut": 188.60107,
+          "hoehe": 21.42742
+        },
+        "B2": {
+          "azimut": 214.41321,
+          "hoehe": 15.4018
+        },
+        "B3": {
+          "azimut": 254.51321,
+          "hoehe": -9.11783
+        },
+        "Winterabend": {
+          "azimut": 132.07018,
+          "hoehe": 9.14255
+        },
+        "Sommernacht": {
+          "azimut": 341.99784,
+          "hoehe": -54.26252
+        }
+      }
+    },
+    "Arktur": {
+      "hip": 69673,
+      "lage": {
+        "A": {
+          "azimut": 83.343,
+          "hoehe": 19.26624
+        },
+        "B1": {
+          "azimut": 67.17434,
+          "hoehe": 6.29917
+        },
+        "B2": {
+          "azimut": 86.95947,
+          "hoehe": 22.21413
+        },
+        "B3": {
+          "azimut": 133.94064,
+          "hoehe": 50.37159
+        },
+        "Winterabend": {
+          "azimut": 17.30962,
+          "hoehe": -17.8963
+        },
+        "Sommernacht": {
+          "azimut": 255.44552,
+          "hoehe": 35.48402
+        }
+      }
+    },
+    "Wega": {
+      "hip": 91262,
+      "lage": {
+        "A": {
+          "azimut": 24.52144,
+          "hoehe": 4.48754
+        },
+        "B1": {
+          "azimut": 8.16082,
+          "hoehe": 0.70015
+        },
+        "B2": {
+          "azimut": 27.99387,
+          "hoehe": 5.79659
+        },
+        "B3": {
+          "azimut": 60.67952,
+          "hoehe": 26.97101
+        },
+        "Winterabend": {
+          "azimut": 324.18243,
+          "hoehe": 9.41924
+        },
+        "Sommernacht": {
+          "azimut": 150.69585,
+          "hoehe": 75.97592
+        }
+      }
+    },
+    "Capella": {
+      "hip": 24608,
+      "lage": {
+        "A": {
+          "azimut": 281.72857,
+          "hoehe": 56.10803
+        },
+        "B1": {
+          "azimut": 266.70994,
+          "hoehe": 69.47796
+        },
+        "B2": {
+          "azimut": 284.49298,
+          "hoehe": 53.22642
+        },
+        "B3": {
+          "azimut": 311.57311,
+          "hoehe": 26.55945
+        },
+        "Winterabend": {
+          "azimut": 95.33276,
+          "hoehe": 70.86894
+        },
+        "Sommernacht": {
+          "azimut": 7.71617,
+          "hoehe": 7.91364
+        }
+      }
+    },
+    "Rigel": {
+      "hip": 24436,
+      "lage": {
+        "A": {
+          "azimut": 234.57444,
+          "hoehe": 15.31133
+        },
+        "B1": {
+          "azimut": 214.12136,
+          "hoehe": 24.7072
+        },
+        "B2": {
+          "azimut": 238.69377,
+          "hoehe": 12.84015
+        },
+        "B3": {
+          "azimut": 277.61946,
+          "hoehe": -16.45255
+        },
+        "Winterabend": {
+          "azimut": 149.66368,
+          "hoehe": 25.92858
+        },
+        "Sommernacht": {
+          "azimut": 16.77677,
+          "hoehe": -45.66955
+        }
+      }
+    },
+    "Prokyon": {
+      "hip": 37279,
+      "lage": {
+        "A": {
+          "azimut": 202.06874,
+          "hoehe": 41.76947
+        },
+        "B1": {
+          "azimut": 172.80123,
+          "hoehe": 43.52192
+        },
+        "B2": {
+          "azimut": 208.12138,
+          "hoehe": 40.51415
+        },
+        "B3": {
+          "azimut": 257.31136,
+          "hoehe": 16.43452
+        },
+        "Winterabend": {
+          "azimut": 108.07547,
+          "hoehe": 20.30356
+        },
+        "Sommernacht": {
+          "azimut": 331.66372,
+          "hoehe": -29.67078
+        }
+      }
+    },
+    "Beteigeuze": {
+      "hip": 27989,
+      "lage": {
+        "A": {
+          "azimut": 233.61024,
+          "hoehe": 33.89786
+        },
+        "B1": {
+          "azimut": 208.63892,
+          "hoehe": 42.7582
+        },
+        "B2": {
+          "azimut": 238.38278,
+          "hoehe": 31.44487
+        },
+        "B3": {
+          "azimut": 279.29097,
+          "hoehe": 2.08101
+        },
+        "Winterabend": {
+          "azimut": 131.51287,
+          "hoehe": 36.24825
+        },
+        "Sommernacht": {
+          "azimut": 1.80452,
+          "hoehe": -31.14554
+        }
+      }
+    },
+    "Atair": {
+      "hip": 97649,
+      "lage": {
+        "A": {
+          "azimut": 15.22321,
+          "hoehe": -28.51632
+        },
+        "B1": {
+          "azimut": 350.85702,
+          "hoehe": -29.23205
+        },
+        "B2": {
+          "azimut": 20.43638,
+          "hoehe": -27.61021
+        },
+        "B3": {
+          "azimut": 66.43718,
+          "hoehe": -6.76662
+        },
+        "Winterabend": {
+          "azimut": 294.18573,
+          "hoehe": -7.20272
+        },
+        "Sommernacht": {
+          "azimut": 142.42582,
+          "hoehe": 41.97221
+        }
+      }
+    },
+    "Aldebaran": {
+      "hip": 21421,
+      "lage": {
+        "A": {
+          "azimut": 258.50865,
+          "hoehe": 30.13565
+        },
+        "B1": {
+          "azimut": 237.87895,
+          "hoehe": 42.59479
+        },
+        "B2": {
+          "azimut": 262.48712,
+          "hoehe": 27.21759
+        },
+        "B3": {
+          "azimut": 300.26742,
+          "hoehe": -2.12385
+        },
+        "Winterabend": {
+          "azimut": 151.43712,
+          "hoehe": 52.38701
+        },
+        "Sommernacht": {
+          "azimut": 21.72299,
+          "hoehe": -19.49648
+        }
+      }
+    },
+    "Antares": {
+      "hip": 80763,
+      "lage": {
+        "A": {
+          "azimut": 87.77331,
+          "hoehe": -36.54332
+        },
+        "B1": {
+          "azimut": 68.20471,
+          "hoehe": -49.65998
+        },
+        "B2": {
+          "azimut": 91.49769,
+          "hoehe": -33.58486
+        },
+        "B3": {
+          "azimut": 127.05704,
+          "hoehe": -5.27764
+        },
+        "Winterabend": {
+          "azimut": 327.78173,
+          "hoehe": -62.23412
+        },
+        "Sommernacht": {
+          "azimut": 200.71159,
+          "hoehe": 9.50528
+        }
+      }
+    },
+    "Spica": {
+      "hip": 65474,
+      "lage": {
+        "A": {
+          "azimut": 112.54273,
+          "hoehe": 3.12968
+        },
+        "B1": {
+          "azimut": 95.79078,
+          "hoehe": -9.87037
+        },
+        "B2": {
+          "azimut": 116.34977,
+          "hoehe": 5.82302
+        },
+        "B3": {
+          "azimut": 162.0034,
+          "hoehe": 25.65852
+        },
+        "Winterabend": {
+          "azimut": 42.14288,
+          "hoehe": -43.05799
+        },
+        "Sommernacht": {
+          "azimut": 246.60148,
+          "hoehe": 3.74211
+        }
+      }
+    },
+    "Pollux": {
+      "hip": 37826,
+      "lage": {
+        "A": {
+          "azimut": 210.9694,
+          "hoehe": 64.03537
+        },
+        "B1": {
+          "azimut": 165.11432,
+          "hoehe": 65.98059
+        },
+        "B2": {
+          "azimut": 219.46423,
+          "hoehe": 62.32751
+        },
+        "B3": {
+          "azimut": 272.66174,
+          "hoehe": 34.6961
+        },
+        "Winterabend": {
+          "azimut": 89.88877,
+          "hoehe": 36.75809
+        },
+        "Sommernacht": {
+          "azimut": 336.996,
+          "hoehe": -7.37378
+        }
+      }
+    },
+    "Fomalhaut": {
+      "hip": 113368,
+      "lage": {
+        "A": {
+          "azimut": 298.78503,
+          "hoehe": -56.99725
+        },
+        "B1": {
+          "azimut": 276.82359,
+          "hoehe": -44.21763
+        },
+        "B2": {
+          "azimut": 305.02429,
+          "hoehe": -59.50968
+        },
+        "B3": {
+          "azimut": 42.46324,
+          "hoehe": -63.32654
+        },
+        "Winterabend": {
+          "azimut": 234.34652,
+          "hoehe": -9.87554
+        },
+        "Sommernacht": {
+          "azimut": 120.51688,
+          "hoehe": -13.63499
+        }
+      }
+    },
+    "Deneb": {
+      "hip": 102098,
+      "lage": {
+        "A": {
+          "azimut": 0.67012,
+          "hoehe": 6.8089
+        },
+        "B1": {
+          "azimut": 345.51231,
+          "hoehe": 8.42863
+        },
+        "B2": {
+          "azimut": 4.02518,
+          "hoehe": 6.93003
+        },
+        "B3": {
+          "azimut": 36.90977,
+          "hoehe": 17.61466
+        },
+        "Winterabend": {
+          "azimut": 308.54633,
+          "hoehe": 28.18978
+        },
+        "Sommernacht": {
+          "azimut": 87.15566,
+          "hoehe": 63.19669
+        }
+      }
+    },
+    "Regulus": {
+      "hip": 49669,
+      "lage": {
+        "A": {
+          "azimut": 149.21378,
+          "hoehe": 46.91178
+        },
+        "B1": {
+          "azimut": 123.41185,
+          "hoehe": 37.60352
+        },
+        "B2": {
+          "azimut": 155.79951,
+          "hoehe": 48.27822
+        },
+        "B3": {
+          "azimut": 225.69383,
+          "hoehe": 42.36558
+        },
+        "Winterabend": {
+          "azimut": 74.24028,
+          "hoehe": 2.63162
+        },
+        "Sommernacht": {
+          "azimut": 299.62367,
+          "hoehe": -7.39221
+        }
+      }
+    },
+    "Castor": {
+      "hip": 36850,
+      "lage": {
+        "A": {
+          "azimut": 219.8631,
+          "hoehe": 66.59296
+        },
+        "B1": {
+          "azimut": 169.59174,
+          "hoehe": 70.16512
+        },
+        "B2": {
+          "azimut": 228.25565,
+          "hoehe": 64.53361
+        },
+        "B3": {
+          "azimut": 278.02364,
+          "hoehe": 35.74435
+        },
+        "Winterabend": {
+          "azimut": 88.36987,
+          "hoehe": 41.10376
+        },
+        "Sommernacht": {
+          "azimut": 340.25258,
+          "hoehe": -4.24551
+        }
+      }
+    },
+    "Bellatrix": {
+      "hip": 25336,
+      "lage": {
+        "A": {
+          "azimut": 240.41014,
+          "hoehe": 29.08644
+        },
+        "B1": {
+          "azimut": 217.45972,
+          "hoehe": 39.22637
+        },
+        "B2": {
+          "azimut": 244.83801,
+          "hoehe": 26.45897
+        },
+        "B3": {
+          "azimut": 284.54146,
+          "hoehe": -3.3203
+        },
+        "Winterabend": {
+          "azimut": 140.53828,
+          "hoehe": 38.56668
+        },
+        "Sommernacht": {
+          "azimut": 10.60862,
+          "hoehe": -31.67504
+        }
+      }
+    },
+    "Elnath": {
+      "hip": 25428,
+      "lage": {
+        "A": {
+          "azimut": 257.60415,
+          "hoehe": 46.87784
+        },
+        "B1": {
+          "azimut": 233.22061,
+          "hoehe": 59.10167
+        },
+        "B2": {
+          "azimut": 261.85098,
+          "hoehe": 43.96661
+        },
+        "B3": {
+          "azimut": 298.02053,
+          "hoehe": 14.48455
+        },
+        "Winterabend": {
+          "azimut": 123.47853,
+          "hoehe": 57.87007
+        },
+        "Sommernacht": {
+          "azimut": 7.7507,
+          "hoehe": -9.57636
+        }
+      }
+    },
+    "Alnilam": {
+      "hip": 26311,
+      "lage": {
+        "A": {
+          "azimut": 233.36921,
+          "hoehe": 24.07768
+        },
+        "B1": {
+          "azimut": 210.98175,
+          "hoehe": 33.10994
+        },
+        "B2": {
+          "azimut": 237.78563,
+          "hoehe": 21.6369
+        },
+        "B3": {
+          "azimut": 277.70807,
+          "hoehe": -7.61367
+        },
+        "Winterabend": {
+          "azimut": 141.09689,
+          "hoehe": 30.53759
+        },
+        "Sommernacht": {
+          "azimut": 8.19744,
+          "hoehe": -39.47496
+        }
+      }
+    },
+    "Alioth": {
+      "hip": 62956,
+      "lage": {
+        "A": {
+          "azimut": 57.95891,
+          "hoehe": 54.06362
+        },
+        "B1": {
+          "azimut": 50.00871,
+          "hoehe": 43.17118
+        },
+        "B2": {
+          "azimut": 59.44762,
+          "hoehe": 56.59222
+        },
+        "B3": {
+          "azimut": 46.09188,
+          "hoehe": 83.26241
+        },
+        "Winterabend": {
+          "azimut": 21.78588,
+          "hoehe": 21.71527
+        },
+        "Sommernacht": {
+          "azimut": 307.25818,
+          "hoehe": 46.55863
+        }
+      }
+    },
+    "Dubhe": {
+      "hip": 54061,
+      "lage": {
+        "A": {
+          "azimut": 48.1595,
+          "hoehe": 68.61643
+        },
+        "B1": {
+          "azimut": 49.13975,
+          "hoehe": 58.41009
+        },
+        "B2": {
+          "azimut": 46.44219,
+          "hoehe": 70.79334
+        },
+        "B3": {
+          "azimut": 322.03404,
+          "hoehe": 75.57073
+        },
+        "Winterabend": {
+          "azimut": 31.54696,
+          "hoehe": 34.31879
+        },
+        "Sommernacht": {
+          "azimut": 324.28686,
+          "hoehe": 37.89128
+        }
+      }
+    },
+    "Alkaid": {
+      "hip": 67301,
+      "lage": {
+        "A": {
+          "azimut": 61.42782,
+          "hoehe": 43.85148
+        },
+        "B1": {
+          "azimut": 50.43809,
+          "hoehe": 32.71684
+        },
+        "B2": {
+          "azimut": 63.76923,
+          "hoehe": 46.47832
+        },
+        "B3": {
+          "azimut": 90.50031,
+          "hoehe": 75.8257
+        },
+        "Winterabend": {
+          "azimut": 16.13973,
+          "hoehe": 12.74852
+        },
+        "Sommernacht": {
+          "azimut": 292.65404,
+          "hoehe": 50.63501
+        }
+      }
+    },
+    "Mirfak": {
+      "hip": 15863,
+      "lage": {
+        "A": {
+          "azimut": 301.59513,
+          "hoehe": 41.95315
+        },
+        "B1": {
+          "azimut": 291.30723,
+          "hoehe": 53.98495
+        },
+        "B2": {
+          "azimut": 303.92857,
+          "hoehe": 39.46481
+        },
+        "B3": {
+          "azimut": 330.51378,
+          "hoehe": 18.78522
+        },
+        "Winterabend": {
+          "azimut": 181.92118,
+          "hoehe": 88.53183
+        },
+        "Sommernacht": {
+          "azimut": 25.09105,
+          "hoehe": 16.70294
+        }
+      }
+    },
+    "Polaris": {
+      "hip": 11767,
+      "lage": {
+        "A": {
+          "azimut": 359.01319,
+          "hoehe": 51.48292
+        },
+        "B1": {
+          "azimut": 359.11348,
+          "hoehe": 51.70538
+        },
+        "B2": {
+          "azimut": 359.00981,
+          "hoehe": 51.43175
+        },
+        "B3": {
+          "azimut": 359.34478,
+          "hoehe": 50.96601
+        },
+        "Winterabend": {
+          "azimut": 359.92204,
+          "hoehe": 52.04401
+        },
+        "Sommernacht": {
+          "azimut": 0.68815,
+          "hoehe": 50.97399
+        }
+      }
+    }
+  }
+}

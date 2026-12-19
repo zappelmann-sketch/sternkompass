@@ -1,0 +1,269 @@
+{
+  "beschreibung": "Unabhängige Sollwerte für Sonne, Mond und helle Planeten (Stufe 2). Erzeugt mit tests/reference/planeten-abruf.mjs, nicht von Hand ändern.",
+  "quelle": {
+    "dienst": "https://ssd.jpl.nasa.gov/api/horizons.api",
+    "abgerufen": "2026-12-19"
+  },
+  "ort": {
+    "name": "Sternwarte Bochum (öffentlicher Referenzort)",
+    "breite": 51.4270239,
+    "laenge": 7.1925852,
+    "hoehe": 154
+  },
+  "einheiten": "Grad, vom Testort aus gesehen (Mondparallaxe enthalten). Azimut ab Nord über Ost, Höhe ohne Lichtbrechung; helligkeit in Größenklassen",
+  "zeiten": {
+    "A": "2027-01-10T01:00:00Z",
+    "B1": "2027-01-10T23:30:00Z",
+    "B2": "2027-01-11T01:15:00Z",
+    "B3": "2027-01-11T04:30:00Z",
+    "Winterabend": "2026-12-20T21:00:00Z",
+    "Sommernacht": "2027-07-15T22:00:00Z"
+  },
+  "koerper": {
+    "sonne": {
+      "horizons": "10",
+      "lage": {
+        "A": {
+          "azimut": 35.922647829,
+          "hoehe": -56.608221393,
+          "helligkeit": -26.778
+        },
+        "B1": {
+          "azimut": 355.842404808,
+          "hoehe": -60.398718279,
+          "helligkeit": -26.778
+        },
+        "B2": {
+          "azimut": 41.280164722,
+          "hoehe": -55.051453698,
+          "helligkeit": -26.778
+        },
+        "B3": {
+          "azimut": 91.098225698,
+          "hoehe": -27.540059858,
+          "helligkeit": -26.778
+        },
+        "Winterabend": {
+          "azimut": 300.188858778,
+          "hoehe": -50.025997877,
+          "helligkeit": -26.778
+        },
+        "Sommernacht": {
+          "azimut": 336.726094792,
+          "hoehe": -14.068881565,
+          "helligkeit": -26.707
+        }
+      }
+    },
+    "mond": {
+      "horizons": "301",
+      "lage": {
+        "A": {
+          "azimut": 352.518412209,
+          "hoehe": -56.379840316,
+          "helligkeit": -6.167
+        },
+        "B1": {
+          "azimut": 308.939974941,
+          "hoehe": -42.251948085,
+          "helligkeit": -6.991
+        },
+        "B2": {
+          "azimut": 342.825494618,
+          "hoehe": -50.782756091,
+          "helligkeit": -7.065
+        },
+        "B3": {
+          "azimut": 49.833661759,
+          "hoehe": -41.568672304,
+          "helligkeit": -7.211
+        },
+        "Winterabend": {
+          "azimut": 200.311398577,
+          "hoehe": 57.811974406,
+          "helligkeit": -11.697
+        },
+        "Sommernacht": {
+          "azimut": 187.609703557,
+          "hoehe": 10.142170637,
+          "helligkeit": -11.797
+        }
+      }
+    },
+    "merkur": {
+      "horizons": "199",
+      "lage": {
+        "A": {
+          "azimut": 27.216406149,
+          "hoehe": -59.675215733,
+          "helligkeit": -1.123
+        },
+        "B1": {
+          "azimut": 343.461420135,
+          "hoehe": -60.773032116,
+          "helligkeit": -1.105
+        },
+        "B2": {
+          "azimut": 32.000146426,
+          "hoehe": -58.483220012,
+          "helligkeit": -1.104
+        },
+        "B3": {
+          "azimut": 86.714276092,
+          "hoehe": -32.455427265,
+          "helligkeit": -1.102
+        },
+        "Winterabend": {
+          "azimut": 308.69179711,
+          "hoehe": -54.224313109,
+          "helligkeit": -0.847
+        },
+        "Sommernacht": {
+          "azimut": 357.917000684,
+          "hoehe": -17.788994308,
+          "helligkeit": 0.31
+        }
+      }
+    },
+    "venus": {
+      "horizons": "299",
+      "lage": {
+        "A": {
+          "azimut": 85.742225313,
+          "hoehe": -25.912135058,
+          "helligkeit": -4.47
+        },
+        "B1": {
+          "azimut": 65.916358254,
+          "hoehe": -39.680945018,
+          "helligkeit": -4.46
+        },
+        "B2": {
+          "azimut": 88.802452576,
+          "hoehe": -23.805599018,
+          "helligkeit": -4.459
+        },
+        "B3": {
+          "azimut": 126.270719943,
+          "hoehe": 4.659873124,
+          "helligkeit": -4.458
+        },
+        "Winterabend": {
+          "azimut": 15.775215818,
+          "hoehe": -50.424195365,
+          "helligkeit": -4.687
+        },
+        "Sommernacht": {
+          "azimut": 344.43849059,
+          "hoehe": -14.235945211,
+          "helligkeit": -3.901
+        }
+      }
+    },
+    "mars": {
+      "horizons": "499",
+      "lage": {
+        "A": {
+          "azimut": 135.902322466,
+          "hoehe": 42.001782689,
+          "helligkeit": -0.396
+        },
+        "B1": {
+          "azimut": 113.268659199,
+          "hoehe": 30.955794084,
+          "helligkeit": -0.436
+        },
+        "B2": {
+          "azimut": 141.653160041,
+          "hoehe": 43.976244253,
+          "helligkeit": -0.431
+        },
+        "B3": {
+          "azimut": 211.600873237,
+          "hoehe": 45.848717444,
+          "helligkeit": -0.396
+        },
+        "Winterabend": {
+          "azimut": 68.107466704,
+          "hoehe": -2.693831204,
+          "helligkeit": 0.127
+        },
+        "Sommernacht": {
+          "azimut": 270.293283222,
+          "hoehe": 0.034038239,
+          "helligkeit": 1.104
+        }
+      }
+    },
+    "jupiter": {
+      "horizons": "599",
+      "lage": {
+        "A": {
+          "azimut": 154.034265787,
+          "hoehe": 50.034219703,
+          "helligkeit": -2.464
+        },
+        "B1": {
+          "azimut": 126.523545532,
+          "hoehe": 41.468303052,
+          "helligkeit": -2.469
+        },
+        "B2": {
+          "azimut": 161.193085794,
+          "hoehe": 51.214452531,
+          "helligkeit": -2.469
+        },
+        "B3": {
+          "azimut": 231.863831185,
+          "hoehe": 42.190188096,
+          "helligkeit": -2.47
+        },
+        "Winterabend": {
+          "azimut": 75.606612768,
+          "hoehe": 5.649964314,
+          "helligkeit": -2.333
+        },
+        "Sommernacht": {
+          "azimut": 301.958050929,
+          "hoehe": -7.463957355,
+          "helligkeit": -1.757
+        }
+      }
+    },
+    "saturn": {
+      "horizons": "699",
+      "lage": {
+        "A": {
+          "azimut": 297.246760075,
+          "hoehe": -18.565884924,
+          "helligkeit": 0.757
+        },
+        "B1": {
+          "azimut": 279.364634514,
+          "hoehe": -5.788890973,
+          "helligkeit": 0.759
+        },
+        "B2": {
+          "azimut": 301.452363292,
+          "hoehe": -21.097552838,
+          "helligkeit": 0.76
+        },
+        "B3": {
+          "azimut": 355.126412422,
+          "hoehe": -37.199532288,
+          "helligkeit": 0.76
+        },
+        "Winterabend": {
+          "azimut": 230.794947774,
+          "hoehe": 27.758865123,
+          "helligkeit": 0.694
+        },
+        "Sommernacht": {
+          "azimut": 64.649022483,
+          "hoehe": -8.893208833,
+          "helligkeit": 0.548
+        }
+      }
+    }
+  }
+}

@@ -2,6 +2,7 @@ import { anglesFromVector } from './lage.mjs';
 
 const DEG = Math.PI / 180;
 const BRIGHT_PLANETS = new Set(['jupiter', 'mars', 'saturn', 'venus']);
+const POLARIS_HIP = 11767;
 const turn = (angle) => ((angle + 540) % 360) - 180;
 
 export function angleBetween(a, b) {
@@ -50,10 +51,10 @@ export function applyAlignment(camera, { yaw, pitch }) {
 
 export function secondStars(stars, firstVector) {
   return stars.filter((star) => {
-    if (star.magnitude >= 1.5 || star.altitude < 20) return false;
+    if (star.altitude < 20 || (star.hip !== POLARIS_HIP && star.magnitude >= 1.5)) return false;
     const angle = angleBetween(star.vector, firstVector);
     return angle >= 60 - 1e-9 && angle <= 90 + 1e-9;
-  }).sort((a, b) => a.magnitude - b.magnitude);
+  }).sort((a, b) => Number(a.hip === POLARIS_HIP) - Number(b.hip === POLARIS_HIP) || a.magnitude - b.magnitude);
 }
 
 export function pointingResidual(camera, starVector) {
@@ -74,18 +75,21 @@ function brightObjects(stars, planets, magnitude) {
 }
 
 export function alignmentObjects(stars, planets) {
-  return brightObjects(stars, planets, 1.5).filter(({ altitude }) => altitude > 15);
+  return brightObjects(stars, planets, 1.5).filter(({ altitude, hip }) => altitude > 15 && hip !== POLARIS_HIP);
 }
 
 export function suggestFirstStar(stars, planets) {
-  const suitableSeconds = stars.filter(({ name, magnitude, altitude }) =>
-    name && magnitude < 1.5 && altitude >= 20);
+  const suitableSeconds = stars.filter(({ name, magnitude, altitude, hip }) =>
+    name && (magnitude < 1.5 || hip === POLARIS_HIP) && altitude >= 20);
   const firsts = alignmentObjects(stars, planets).sort((a, b) => b.altitude - a.altitude);
+  let fallback = null;
   for (const first of firsts) {
     const [second] = secondStars(suitableSeconds, first.vector);
-    if (second) return { first, second };
+    if (!second) continue;
+    if (second.hip !== POLARIS_HIP) return { first, second };
+    fallback ??= { first, second };
   }
-  return null;
+  return fallback;
 }
 
 export function classifyMeasurement(camera, target, stars, planets) {

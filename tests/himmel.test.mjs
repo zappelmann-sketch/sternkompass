@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { BOCHUM } from '../docs/js/himmel/jupiter.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
 import { formatPointingReport } from '../docs/js/kern/peilung.mjs';
-import { alignCamera, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, secondStars, suggestFirstStar } from '../docs/js/himmel/ausrichten.mjs';
+import { alignCamera, alignmentObjects, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, secondStars, suggestFirstStar } from '../docs/js/himmel/ausrichten.mjs';
 import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
 import { starsAt } from '../docs/js/himmel/sterne.mjs';
 
@@ -164,16 +164,41 @@ test('Zeitgewichtetes Kameramittel behandelt Nord als stetige Richtung', () => {
   assert.ok(angleBetween(average.forward, vectorFromAngles(0, 30)) < .02);
 });
 
+test('Polarstern ist in Bochum nach Beteigeuze der zweite Kandidat nach Regulus', () => {
+  const date = new Date('2026-12-20T02:00:00Z');
+  const sky = starsAt(date, BOCHUM);
+  const first = sky.find(({ name }) => name === 'Beteigeuze');
+  const candidates = secondStars(sky, first.vector);
+  assert.deepEqual(candidates.map(({ name }) => name), ['Regulus', 'Polarstern']);
+  const polaris = candidates[1];
+  assert.equal(polaris.hip, 11767);
+  const result = classifyMeasurement(cameraFromAngles(polaris.azimuth, polaris.altitude), polaris, sky, []);
+  assert.equal(result.counted, true);
+  near(result.total, 0);
+});
+
+test('Polarstern-Ausnahme gilt nur per HIP, ab 20 Grad und zwischen 60 und 90 Grad', () => {
+  const first = vectorFromAngles(0, 0);
+  const polaris = (azimuth, altitude) => ({
+    hip: 11767, name: 'Anderer Name', magnitude: 1.97, altitude, vector: vectorFromAngles(azimuth, altitude),
+  });
+  const eligible = polaris(90, 20);
+  const impostor = { ...eligible, hip: 1, name: 'Polarstern' };
+  assert.deepEqual(secondStars([impostor, polaris(90, 19.9), polaris(0, 20), polaris(100, 20), eligible], first),
+    [eligible]);
+  assert.deepEqual(alignmentObjects([{ ...eligible, magnitude: 1 }], []), []);
+});
+
 test('Testbericht exportiert nur freigegebene Felder und alle Zweitsternmessungen', () => {
   const concealed = { latitude: 51.12345, longitude: 7.98765, azimuth: 66.54321, altitude: 34.56789, ua: 'secret-user-agent' };
   const entry = { ...concealed, name: 'Sirius', separation: 67, total: 1.4, horizontal: -.1, vertical: 1.4, screenAngle: 90, hint: false };
-  const report = formatPointingReport('0.3.1', '2027-01-11T01:15:10Z', [{
+  const report = formatPointingReport('0.3.2', '2027-01-11T01:15:10Z', [{
     ...concealed, name: 'Jupiter', source: 'relative', correction: { yaw: 12, pitch: 2 },
     utc: '2027-01-11T01:15:00Z', hint: true, screenAngle: 0,
         measurements: [entry, { ...entry, name: 'Regulus' },
       { ...concealed, name: 'Capella', counted: false, otherName: 'Beteigeuze', total: 90.123, horizontal: 18.345, vertical: 77.3 }],
   }]);
-  assert.match(report, /App-Version: 0.3.1/);
+  assert.match(report, /App-Version: 0.3.2/);
   assert.match(report, /Quelle: relativ/);
   assert.match(report, /Alter der Ausrichtung: 10 s/);
   assert.match(report, /Kompasskorrektur: 12,0° · Höhenkorrektur: 2,0°/);
@@ -207,6 +232,8 @@ test('Alternativer erster Stern ist das höchste geeignete Objekt mit Zweitstern
   const jupiter = { id: 'jupiter', name: 'Jupiter', altitude: 50, vector: vectorFromAngles(90, 50) };
   const lower = { name: 'Tiefer', magnitude: .8, altitude: 44, vector: vectorFromAngles(95, 44) };
   const invisible = { id: 'venus', name: 'Venus', altitude: 15, vector: vectorFromAngles(180, 15) };
-  assert.deepEqual(suggestFirstStar([high, bright, lower], [invisible, jupiter]), { first: jupiter, second: bright });
+  const polaris = { hip: 11767, name: 'Polarstern', magnitude: 1.97, altitude: 30, vector: vectorFromAngles(180, 30) };
+  assert.deepEqual(suggestFirstStar([high, bright, lower, polaris], [invisible, jupiter]), { first: jupiter, second: bright });
+  assert.deepEqual(suggestFirstStar([high, polaris], [jupiter]), { first: high, second: polaris });
   assert.equal(suggestFirstStar([high], [invisible]), null);
 });

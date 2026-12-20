@@ -322,7 +322,7 @@ function followCamera(now) {
 }
 
 pointing = createPointing({
-  element, version: '0.3.1', onChange: render,
+  element, version: '0.3.2', onChange: render,
   isSky: () => !moving && state.view === 'sky',
   onCalibration(aim) {
     if (aim) sensor.lockSource();

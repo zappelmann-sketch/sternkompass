@@ -41,7 +41,9 @@
       <span id="night-hint" hidden>Stelle auch die Systemhelligkeit herunter.</span>
     </p>
     <div id="map" aria-label="Interaktive Himmelskarte">
-      <canvas aria-hidden="true"></canvas>
+      <canvas id="sky-image" aria-hidden="true"></canvas>
+      <canvas id="camera-image" aria-hidden="true" hidden></canvas>
+      <canvas id="camera-fallback" aria-hidden="true" hidden></canvas>
       <button id="target" type="button" aria-label="Jupiter auswählen" aria-pressed="false" hidden>●</button>
       <button id="target-mond" class="planet-target" type="button" aria-label="Mond auswählen" aria-pressed="false" hidden>●</button>
       <button id="target-merkur" class="planet-target" type="button" aria-label="Merkur auswählen" aria-pressed="false" hidden>●</button>
@@ -62,6 +64,8 @@
       <span id="crosshair" aria-hidden="true" hidden></span>
       <span id="pointing-countdown" aria-label="Selbstauslöser läuft" hidden></span>
       <div id="map-notices">
+        <p id="camera-status" role="status" hidden></p>
+        <p id="camera-aim" role="status" hidden>Ziele auf den echten Stern.</p>
         <p id="pointing-status" role="status" hidden></p>
         <p id="sensor-status" role="status" hidden></p>
         <p id="compass-hint" role="status" hidden>Kompass springt: Handy als Acht bewegen.</p>
@@ -82,6 +86,7 @@
     </div>
     <section aria-label="Steuerung">
       <button id="follow" type="button" aria-pressed="false">Zeigemodus</button>
+      <button id="camera" type="button" aria-pressed="false" hidden>Kamera</button>
       <div id="pointing-slot">
         <button id="align" type="button" data-inactive>Ausrichten</button>
         <button id="center" type="button">Jupiter zentrieren</button>
@@ -99,6 +104,27 @@
       <button id="time-now" type="button" aria-pressed="true">Jetzt</button>
       <button id="my-location" type="button">Mein Standort</button>
       <button id="forget-location" type="button" hidden>Standort vergessen</button>
+      <section id="camera-controls" aria-label="Kameradurchsicht" hidden>
+        <label for="camera-mix">Durchsicht <input id="camera-mix" type="range" min="0" max="100" value="50"></label>
+        <button id="camera-photo" type="button">Foto</button>
+        <button id="recognize" type="button" aria-pressed="false">Sterne erkennen</button>
+        <button id="photo-save" type="button" hidden>Speichern</button>
+        <button id="photo-close" type="button" hidden>Weiter</button>
+        <div id="camera-field" role="group" aria-label="Bildwinkel">
+          <span>Bildwinkel</span>
+          <button id="camera-narrower" type="button" aria-label="Bildwinkel verkleinern">−</button>
+          <output id="camera-angle"></output>
+          <button id="camera-wider" type="button" aria-label="Bildwinkel vergrößern">+</button>
+        </div>
+        <div id="camera-zoom" role="group" aria-label="Kamerazoom">
+          <span>Zoom</span>
+          <button id="camera-zoom-out" type="button" aria-label="Kamera verkleinern">−</button>
+          <output id="camera-zoom-factor">1×</output>
+          <button id="camera-zoom-in" type="button" aria-label="Kamera vergrößern">+</button>
+          <button id="camera-zoom-reset" type="button" aria-label="Kamerazoom auf 1× zurücksetzen">1×</button>
+        </div>
+      </section>
+      <button id="recognition-reset" type="button" hidden>Ausrichtung zurücksetzen</button>
       <details id="test-mode">
         <summary>Testmodus</summary>
         <div id="test-times" role="group" aria-label="Testzeit">
@@ -135,7 +161,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.3.2</footer>
+    <footer><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version 0.5.0</footer>
   </main>
 </body>
 </html>

@@ -11,11 +11,20 @@ const NOT_COUNTED = 'über 10° daneben, nicht gewertet';
 const degrees = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 const degree = (number) => degrees.format(Math.abs(number) < .05 ? 0 : number).replace('-', '−') + '°';
 const sourceName = (source) => source === 'absolute' ? 'absolut' : 'relativ';
+const cameraLabel = (used) => 'Gezielt: ' + (used ? 'mit Kamera' : 'ohne Kamera');
 
 export function formatPointingReport(version, utc, sessions) {
   const lines = ['Sternkompass · Testbericht', 'App-Version: ' + version, 'Datum/Uhrzeit (UTC): ' + utc];
   for (const session of sessions) {
+    if (session.recognition) {
+      const { count, rms, gyroscope, drift } = session.recognition;
+      lines.push('', 'Ausgerichtet: Sternerkennung, ' + count + ' Sterne, Rest ' + degree(rms),
+        'Lage danach: ' + (gyroscope ? 'Kreisel' : 'Kompass'));
+      if (drift) lines.push('Seit der letzten Erkennung: ' + drift.seconds + ' s, Karte lag ' + degree(drift.angle) + ' daneben');
+      continue;
+    }
     lines.push('', 'Quelle: ' + sourceName(session.source), 'Erstes Objekt: ' + session.name,
+      cameraLabel(session.withCamera),
       'Kompasskorrektur: ' + degree(session.correction.yaw) + ' · Höhenkorrektur: ' + degree(session.correction.pitch),
       'Alter der Ausrichtung: ' + Math.max(0, Math.round((Date.parse(utc) - Date.parse(session.utc)) / 1000)) + ' s',
       'Bildschirmwinkel bei Ausrichtung: ' + degree(session.screenAngle),
@@ -24,10 +33,11 @@ export function formatPointingReport(version, utc, sessions) {
     for (const [index, result] of session.measurements.entries()) {
       const measurement = 'Messung ' + (index + 1) + ': ' + result.name;
       if (result.counted === false) {
-        lines.push(measurement + ' · ' + NOT_COUNTED);
+        lines.push(measurement + ' · ' + NOT_COUNTED, cameraLabel(result.withCamera));
         continue;
       }
       lines.push(measurement + ' · Abstand: ' + degree(result.separation),
+        cameraLabel(result.withCamera),
         'Rest gesamt: ' + degree(result.total) + ' · waagerecht: ' + degree(result.horizontal) +
         ' · in der Höhe: ' + degree(result.vertical),
         'Bildschirmwinkel: ' + degree(result.screenAngle) + ' · Acht-Hinweis: ' + (result.hint ? 'ja' : 'nein'));
@@ -40,7 +50,7 @@ function keyOf(object) {
   return object.id ?? 'hip-' + object.hip;
 }
 
-export function createPointing({ element, version, onChange, onCalibration, isSky }) {
+export function createPointing({ element, version, onChange, onCalibration, isSky, cameraActive }) {
   const map = element('map');
   const alignButton = element('align');
   const panel = element('align-panel');
@@ -78,10 +88,13 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   let resultText = '';
   let lastShownSecond;
   let countdown;
+  let readingGeneration = 0;
+  let revealSecond = false;
 
   function message(value) {
     error.hidden = !value;
     error.textContent = value;
+    error.toggleAttribute('data-pointing-instruction', value.startsWith('Peile ') || value.startsWith('Wähle '));
   }
 
   function record(camera, screenAngle) {
@@ -105,7 +118,9 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       if (duration > 0) weighted.push({ camera: current.camera, weight: duration });
     }
     const camera = weighted.length ? meanCamera(weighted) : last.camera;
-    return { camera, screenAngle: last.screenAngle, frame: skyFrame, source, utc: new Date(Date.now() - (now - time)).toISOString() };
+    return { camera, screenAngle: last.screenAngle, frame: skyFrame, source,
+      generation: readingGeneration, withCamera: cameraActive(),
+      utc: new Date(Date.now() - (now - time)).toISOString() };
   }
 
   function withCapture(button, action) {
@@ -122,7 +137,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       pointer = false;
       press = undefined;
       cancelCountdown();
-      if (!reading || !isSky()) return;
+      if (!reading || reading.generation !== readingGeneration || !isSky()) return;
       if (reading.source !== source) {
         message('Kompassquelle geändert. Bitte erneut peilen.');
         onChange();
@@ -139,7 +154,9 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   }
 
   function startCountdown(kind, action) {
+    if (!samples.length) return;
     cancelCountdown();
+    revealSecond = false;
     const timer = { kind, due: performance.now() + TIMER_MS, timeout: 0 };
     countdown = timer;
     function tick() {
@@ -209,14 +226,18 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     if (!candidates.some((candidate) => keyOf(candidate) === secondKey)) secondKey = candidates[0] && keyOf(candidates[0]);
     const current = showSecond();
     if (activeTest && previous !== secondKey) {
+      revealSecond = false;
       if (countdown?.kind === 'second') cancelCountdown();
       message(current ? 'Peile ' + current.name + ' an und tippe auf Messen.' : missingSecondText());
     }
   }
 
-  function render(sky) {
+  function render(sky, frozen = false) {
+    const canAim = samples.length > 0 && !frozen;
     alignButton.toggleAttribute('data-inactive', !source || !sky);
-    alignButton.disabled = !source || !sky || open;
+    alignButton.disabled = !source || !sky || open || !canAim;
+    element('align-set').disabled = alignTimer.disabled = !selectedKey || !canAim;
+    measureButton.disabled = secondTimer.disabled = !canAim;
     element('align-reset').hidden = !alignment || !sky;
     panel.hidden = !open || !sky;
     alignControls.hidden = panel.hidden;
@@ -242,6 +263,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   function reset() {
     alignment = undefined;
     activeTest = false;
+    revealSecond = false;
     secondKey = undefined;
     candidates = [];
     firstSuggestion = undefined;
@@ -394,6 +416,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     alignment = {
       key: selectedKey, name: star.name, correction, source,
       utc: reading.utc, screenAngle: reading.screenAngle, hint,
+      withCamera: reading.withCamera,
       measurements: [],
     };
     sessions.push(alignment);
@@ -415,6 +438,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     if (!alignment || open) return;
     cancelCountdown();
     activeTest = !activeTest;
+    revealSecond = false;
     const target = showSecond();
     if (activeTest) map.scrollIntoView({ block: 'nearest' });
     message(activeTest ? (target ? 'Peile ' + target.name + ' an und tippe auf Messen.'
@@ -427,6 +451,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     cancelCountdown();
     const index = candidates.findIndex((star) => keyOf(star) === secondKey);
     secondKey = keyOf(candidates[(index + 1) % candidates.length]);
+    revealSecond = false;
     message('Peile ' + showSecond().name + ' an und tippe auf Messen.');
     onChange();
   });
@@ -441,15 +466,16 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       return;
     }
     const residual = classifyMeasurement(corrected(reading.camera), star, reading.frame.stars, reading.frame.planets);
+    revealSecond = true;
     if (residual.counted) {
       alignment.measurements.push({ name: star.name, separation: angleBetween(first.vector, star.vector),
         total: residual.total, horizontal: residual.horizontal, vertical: residual.vertical,
-        screenAngle: reading.screenAngle, hint });
+        screenAngle: reading.screenAngle, hint, withCamera: reading.withCamera });
       resultText = star.name + ' · Rest ' + degree(residual.total) + ' · waagerecht ' +
         degree(residual.horizontal) + ' · in der Höhe ' + degree(residual.vertical);
       message(resultText);
     } else {
-      alignment.measurements.push({ name: star.name, counted: false });
+      alignment.measurements.push({ name: star.name, counted: false, withCamera: reading.withCamera });
       resultText = star.name + ' · ' + NOT_COUNTED;
       message(residual.otherName
         ? 'Das sieht nach ' + residual.otherName + ' aus. Gesucht ist ' + star.name + ': Folge dem Pfeil bis zum Ring.'
@@ -482,10 +508,27 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
 
   return {
     record, updateSky, render, setSource, corrected,
+    resetAlignment: reset,
+    recordRecognition(recognition) { sessions.push({ recognition }); },
+    get readingAvailable() { return samples.length > 0; },
+    cancelExposure() {
+      readingGeneration++;
+      cancelCountdown();
+    },
+    invalidateReadings() {
+      readingGeneration++;
+      samples.length = 0;
+      cancelCountdown();
+    },
+    hideSecondOverlay(near) {
+      if (!near) revealSecond = false;
+      return near && !revealSecond;
+    },
     get name() { return alignment?.name; },
     get headingKnown() { return source !== 'relative' || !!alignment; },
     get target() { return activeTest && !open ? candidates.find((star) => keyOf(star) === secondKey) : undefined; },
     get testing() { return activeTest && !open; },
+    get secondRevealed() { return revealSecond; },
     get aligning() { return open; },
     setHint(visible) {
       hint = visible;

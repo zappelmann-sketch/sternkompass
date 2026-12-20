@@ -1,4 +1,5 @@
 import { project, vectorFromAngles } from '../himmel/lage.mjs';
+import { projectCamera } from '../himmel/kamera.mjs';
 
 const CARDINALS = ['N', 'O', 'S', 'W'].map((name, index) => ({
   name, vector: vectorFromAngles(index * 90, 0),
@@ -67,9 +68,11 @@ function paintGround(ctx, camera, width, height, mirrored, night) {
 }
 
 export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
-  const locate = (vector) => project(vector, camera, width, height, state.mirrored);
+  const locate = state.cameraFocal
+    ? (vector) => projectCamera(vector, camera, width, height, state.mirrored, state.cameraFocal)
+    : (vector) => project(vector, camera, width, height, state.mirrored);
   const markerPoints = frame.planets.map((planet) => ({ ...planet, ...locate(planet.vector) }));
-  if (ctx.globalAlpha <= 0) return markerPoints;
+  if (ctx.globalAlpha <= 0 || state.hideSkyObjects) return markerPoints;
 
   function path(points) {
     ctx.beginPath();
@@ -83,7 +86,7 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
     ctx.stroke();
   }
 
-  paintGround(ctx, camera, width, height, state.mirrored, state.night);
+  if (!state.cameraFocal) paintGround(ctx, camera, width, height, state.mirrored, state.night);
   const alpha = ctx.globalAlpha;
   ctx.lineWidth = 1;
   ctx.strokeStyle = ink;
@@ -138,11 +141,34 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
     }
   }
 
-  for (const point of visiblePlanets) label(point, 11);
+  const recognizedNames = new Set();
+  const ringObjects = state.photoOverlay ? [] : state.recognizedObjects ?? [];
+  for (const object of ringObjects) {
+    const point = locate(object.vector);
+    if (!inside(point, width, height)) continue;
+    ctx.strokeStyle = state.night ? '#e66' : '#9fe4ff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    if (object.name) {
+      label({ ...point, name: object.name }, 10);
+      recognizedNames.add(object.name);
+    }
+  }
+  for (const point of visiblePlanets) {
+    if (state.photoOverlay) {
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!recognizedNames.has(point.name)) label(point, 11);
+  }
   for (const { name, vector } of (state.headingKnown === false ? [] : CARDINALS)) {
     const point = locate(vector);
     if (inside(point, width, height)) label({ ...point, name });
   }
-  for (const star of labels) label(star);
+  for (const star of labels) if (!recognizedNames.has(star.name)) label(star);
   return markerPoints;
 }

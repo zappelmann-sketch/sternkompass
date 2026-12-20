@@ -1,5 +1,6 @@
 import { cameraFromAngles, project, vectorFromAngles } from '../himmel/lage.mjs';
 import { paintStarChart } from './sternkarte.mjs';
+import { projectCamera } from '../himmel/kamera.mjs';
 
 const NAMES = { io: 'Io', europa: 'Europa', ganymed: 'Ganymed', kallisto: 'Kallisto' };
 
@@ -13,18 +14,23 @@ export function paint(canvas, state, system, camera, flight, globe, frame) {
   }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, state.night ? '#0d0000' : '#080d1a');
-  sky.addColorStop(1, state.night ? '#200303' : '#1a2640');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
+  if (state.cameraFocal) ctx.clearRect(0, 0, width, height);
+  else {
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, state.night ? '#0d0000' : '#080d1a');
+    sky.addColorStop(1, state.night ? '#200303' : '#1a2640');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+  }
 
   const ink = state.night ? 'hsl(0 80% ' + Math.min(state.light, 67) + '%)' : '#dce6fa';
   const orientation = camera;
   ctx.globalAlpha = 1 - flight;
   const markers = paintStarChart(ctx, frame, orientation, width, height, state, ink);
   const direction = vectorFromAngles(system.azimuth, system.altitude);
-  const target = project(direction, orientation, width, height, state.mirrored);
+  const target = state.cameraFocal
+    ? projectCamera(direction, orientation, width, height, state.mirrored, state.cameraFocal)
+    : project(direction, orientation, width, height, state.mirrored);
   let textured = false;
   if (flight > 0 && target.visible) {
     ctx.globalAlpha = flight;

@@ -1,10 +1,13 @@
+import { paintStarChart } from '../docs/js/grafik/sternkarte.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BOCHUM } from '../docs/js/himmel/jupiter.mjs';
+import { cameraCrop, cameraFocalLength, DEFAULT_CAMERA_FIELD, projectCamera } from '../docs/js/himmel/kamera.mjs';
+import { createOrientationSensor } from '../docs/js/sensoren/ausrichtung.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
 import { formatPointingReport } from '../docs/js/kern/peilung.mjs';
-import { alignCamera, alignmentObjects, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, secondStars, suggestFirstStar } from '../docs/js/himmel/ausrichten.mjs';
+import { alignCamera, alignmentObjects, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, recognitionDrift, secondStars, suggestFirstStar, transferAlignment } from '../docs/js/himmel/ausrichten.mjs';
 import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
 import { starsAt } from '../docs/js/himmel/sterne.mjs';
 
@@ -195,8 +198,9 @@ test('Testbericht exportiert nur freigegebene Felder und alle Zweitsternmessunge
   const report = formatPointingReport('0.3.2', '2027-01-11T01:15:10Z', [{
     ...concealed, name: 'Jupiter', source: 'relative', correction: { yaw: 12, pitch: 2 },
     utc: '2027-01-11T01:15:00Z', hint: true, screenAngle: 0,
-        measurements: [entry, { ...entry, name: 'Regulus' },
-      { ...concealed, name: 'Capella', counted: false, otherName: 'Beteigeuze', total: 90.123, horizontal: 18.345, vertical: 77.3 }],
+    withCamera: true,
+    measurements: [entry, { ...entry, name: 'Regulus', withCamera: true },
+      { ...concealed, name: 'Capella', counted: false, withCamera: true, otherName: 'Beteigeuze', total: 90.123, horizontal: 18.345, vertical: 77.3 }],
   }]);
   assert.match(report, /App-Version: 0.3.2/);
   assert.match(report, /Quelle: relativ/);
@@ -205,9 +209,93 @@ test('Testbericht exportiert nur freigegebene Felder und alle Zweitsternmessunge
   assert.match(report, /Rest gesamt: 1,4° · waagerecht: −0,1° · in der Höhe: 1,4°/);
   assert.match(report, /Messung 1: Sirius/);
   assert.match(report, /Messung 2: Regulus/);
-  assert.equal(report.split('\n').at(-1), 'Messung 3: Capella · über 10° daneben, nicht gewertet');
+  assert.match(report, /Erstes Objekt: Jupiter\nGezielt: mit Kamera/);
+  assert.match(report, /Messung 1: Sirius[^\n]*\nGezielt: ohne Kamera/);
+  assert.match(report, /Messung 2: Regulus[^\n]*\nGezielt: mit Kamera/);
+  assert.match(report, /Messung 3: Capella · über 10° daneben, nicht gewertet\nGezielt: mit Kamera$/);
   assert.doesNotMatch(report, /Beteigeuze|90,1|18,3|77,3/);
   for (const value of Object.values(concealed)) assert.ok(!report.includes(String(value)));
+});
+
+test('Kameraprojektion verwendet den zentralen Ausschnitt bei cover in beiden Formaten', () => {
+  const field = DEFAULT_CAMERA_FIELD;
+  const lens = cameraFocalLength(1920, 1080, 1920, 1080, field);
+  assert.ok(lens >= 1285 && lens <= 1292);
+  const camera = cameraFromAngles(0, 0);
+  for (const [width, height] of [[785, 340], [360, 640]]) {
+    const cover = Math.max(width / 1920, height / 1080);
+    const focal = cameraFocalLength(1920, 1080, width, height, field);
+    near(focal, cover * lens);
+    const center = projectCamera(camera.forward, camera, width, height, false, focal);
+    assert.deepEqual(center, { x: width / 2, y: height / 2, visible: true });
+    const side = vectorFromAngles(field / 2, 0);
+    near(projectCamera(side, camera, width, height, false, focal).x, (width + 1920 * cover) / 2);
+    near(projectCamera(side, camera, width, height, true, focal).x, (width - 1920 * cover) / 2);
+    const upper = vectorFromAngles(0, 12);
+    near(projectCamera(upper, camera, width, height, false, focal).y, height / 2 - focal * Math.tan(Math.PI / 15));
+    assert.equal(projectCamera(vectorFromAngles(180, 0), camera, width, height, false, focal).visible, false);
+  }
+});
+
+test('Kamerazoom projiziert Videoausschnitt und Stern auf dieselben Bildkoordinaten', () => {
+  const field = DEFAULT_CAMERA_FIELD;
+  const camera = cameraFromAngles(0, 0);
+  const star = vectorFromAngles(2, 1);
+  for (const [videoWidth, videoHeight] of [[1920, 1080], [4096, 3072], [3072, 4096]]) {
+    const nativeFocal = cameraFocalLength(videoWidth, videoHeight, videoWidth, videoHeight, field);
+    const native = projectCamera(star, camera, videoWidth, videoHeight, false, nativeFocal);
+    for (const [width, height] of [[844, 390], [390, 844]]) {
+      for (const zoom of [1, 2, 3.75, 8]) {
+        const crop = cameraCrop(videoWidth, videoHeight, width, height, zoom);
+        const focal = cameraFocalLength(videoWidth, videoHeight, width, height, field, zoom);
+        const point = projectCamera(star, camera, width, height, false, focal);
+        near(point.x, (native.x - crop.x) / crop.width * width);
+        near(point.y, (native.y - crop.y) / crop.height * height);
+        near(crop.x + crop.width / 2, videoWidth / 2);
+        near(crop.y + crop.height / 2, videoHeight / 2);
+        const photoFocal = cameraFocalLength(videoWidth, videoHeight, crop.width, crop.height, field, zoom);
+        const photo = projectCamera(star, camera, crop.width, crop.height, false, photoFocal);
+        near(photo.x, native.x - crop.x);
+        near(photo.y, native.y - crop.y);
+      }
+    }
+  }
+});
+
+test('Sensor wartet nach Rückkehr und Bildschirmdrehung auf ein neues Lageereignis', async (t) => {
+  const view = Object.assign(new EventTarget(), {
+    screen: { orientation: Object.assign(new EventTarget(), { angle: 0 }) },
+    setTimeout, clearTimeout,
+  });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  Object.assign(globalThis, { window: view, document: page });
+  const cameras = [];
+  const freshness = [];
+  const sensor = createOrientationSensor({ onState() {}, onCompassHint() {},
+    onCamera: (basis, angle) => cameras.push({ basis, angle }), onFreshness: (fresh) => freshness.push(fresh) });
+  t.after(() => {
+    sensor.stop();
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  const orient = (alpha) => view.dispatchEvent(Object.assign(new Event('deviceorientationabsolute'),
+    { absolute: true, alpha, beta: 90, gamma: 0 }));
+  await sensor.start();
+  orient(10);
+  assert.equal(cameras.length, 1);
+  page.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  orient(50);
+  page.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  view.screen.orientation.angle = 90;
+  view.screen.orientation.dispatchEvent(new Event('change'));
+  assert.equal(cameras.length, 1);
+  assert.deepEqual(freshness, [false]);
+  orient(60);
+  assert.equal(cameras.length, 2);
+  assert.equal(cameras[1].angle, 90);
+  assert.deepEqual(freshness, [false, true]);
 });
 
 test('Zweitsternmessung wertet bis 10° und erkennt andere helle Objekte bis 5°', () => {
@@ -236,4 +324,70 @@ test('Alternativer erster Stern ist das höchste geeignete Objekt mit Zweitstern
   assert.deepEqual(suggestFirstStar([high, bright, lower, polaris], [invisible, jupiter]), { first: jupiter, second: bright });
   assert.deepEqual(suggestFirstStar([high, polaris], [jupiter]), { first: high, second: polaris });
   assert.equal(suggestFirstStar([high], [invisible]), null);
+});
+
+test('Recognition transfers roll and heading to a later gyroscope reading', () => {
+  const reference = cameraFromDevice(13, 118, 7, 0);
+  const solved = applyAlignment(reference, { yaw: 19, pitch: 2, roll: -4 });
+  const later = cameraFromDevice(95, 140, -3, 0);
+  assert.ok(cameraDistance(transferAlignment(reference, reference, solved), solved) < 1e-5);
+  near(cameraDistance(transferAlignment(later, reference, solved), solved), cameraDistance(later, reference), 1e-5);
+  assert.ok(cameraDistance(applyAlignment(reference,{yaw: 0, pitch: 0, roll: 4}),reference)>3.99);
+});
+
+test('Recognition report records confidence and following source without coordinates', () => {
+  const report = formatPointingReport('0.5.0', '2026-12-20T02:00:00Z', [
+    { recognition: { count: 14, rms: .11, gyroscope: true } },
+    { recognition: { count: 18, rms: .09, gyroscope: false } },
+  ]);
+  assert.match(report, /Ausgerichtet: Sternerkennung, 14 Sterne, Rest 0,1°\nLage danach: Kreisel/);
+  assert.match(report, /Ausgerichtet: Sternerkennung, 18 Sterne, Rest 0,1°\nLage danach: Kompass/);
+});
+
+test('Frozen camera chart draws stars and labels without recognition rings', (t) => {
+  const calls = { stars: 0, names: [], arcs: [] };
+  const ctx = {
+    globalAlpha: 1,
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, strokeText() {},
+    drawImage() { calls.stars++; },
+    fillText(name) { calls.names.push(name); },
+    measureText(name) { return { width: name.length * 7 }; },
+    arc(x, y, radius) { calls.arcs.push(radius); },
+  };
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  t.after(() => { delete globalThis.document; });
+  const camera = cameraFromAngles(30, 45);
+  const star = { name: 'Sirius', magnitude: -1.46, vector: camera.forward };
+  const frame = { stars: [star], planets: [] };
+  for (const recognizedObjects of [false, [star]]) {
+    paintStarChart(ctx, frame, camera, 320, 240, {
+      cameraFocal: 220, photoOverlay: true, recognizedObjects, night: false, light: 48,
+    }, '#fff');
+  }
+  assert.equal(calls.stars, 2);
+  assert.deepEqual(calls.names, ['Sirius', 'Sirius']);
+  assert.ok(!calls.arcs.includes(8));
+});
+
+test('Re-recognition measures gyro drift at the new exposure, including roll', () => {
+  const reference = cameraFromDevice(13, 118, 7, 0);
+  const oldSolution = applyAlignment(reference, { yaw: 19, pitch: 2, roll: -4 });
+  const later = cameraFromDevice(95, 140, -3, 0);
+  const expected = transferAlignment(later, reference, oldSolution);
+  const solved = applyAlignment(expected, { yaw: 0, pitch: 0, roll: .6 });
+  const previous = { reference, solved: oldSolution, capturedAt: 2000, gyroscope: true };
+  const drift = recognitionDrift(previous, later, solved, 242400);
+  assert.equal(drift.seconds, 240);
+  near(drift.angle, .6, 1e-5);
+  assert.equal(recognitionDrift(undefined, later, solved, 242400), undefined);
+  assert.equal(recognitionDrift({ ...previous, gyroscope: false }, later, solved, 242400), undefined);
+  assert.equal(recognitionDrift(previous, undefined, solved, 242400), undefined);
+
+  const report = formatPointingReport('0.5.0', '2026-12-20T02:00:00Z', [
+    { recognition: { count: 14, rms: .11, gyroscope: true } },
+    { recognition: { count: 31, rms: .09, gyroscope: true, drift } },
+    { recognition: { count: 18, rms: .09, gyroscope: false } },
+  ]);
+  assert.match(report, /31 Sterne, Rest 0,1°\nLage danach: Kreisel\nSeit der letzten Erkennung: 240 s, Karte lag 0,6° daneben/);
+  assert.equal(report.split('Seit der letzten Erkennung:').length, 2);
 });

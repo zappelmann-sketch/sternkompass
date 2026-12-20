@@ -8,7 +8,7 @@ function angles(event) {
   return values.every(Number.isFinite) ? values : null;
 }
 
-export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
+export function createOrientationSensor({ onState, onCamera, onCompassHint, onFreshness = () => {}, onSample = () => {} }) {
   let phase = 'off';
   let generation = 0;
   let attached = false;
@@ -27,6 +27,7 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
   let timeout = 0;
   let checkFrame = 0;
   let hintTimer = 0;
+  let awaitingFresh = false;
   const samples = [];
   const screenOrientation = window.screen.orientation;
   const screenAngle = () => screenOrientation?.angle ?? window.orientation ?? 0;
@@ -69,14 +70,22 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
   function emitCamera() {
     const raw = source === 'relative' ? rawRelative : source === 'absolute' ? rawAbsolute : null;
     const angle = screenAngle();
-    if (raw) onCamera(cameraFromDevice(...raw, angle), angle);
+    if (!raw) return;
+    onCamera(cameraFromDevice(...raw, angle), angle);
+    if (awaitingFresh) {
+      awaitingFresh = false;
+      onFreshness(true);
+    }
   }
 
   function onAbsolute(event) {
-    if (event.absolute !== true || (source === 'relative' && sourceLocked)) return;
+    if (event.absolute !== true) return;
     const value = angles(event);
     if (!value) return;
     rawAbsolute = value;
+    const angle = screenAngle();
+    onSample('absolute', cameraFromDevice(...value, angle), angle);
+    if (source === 'relative' && sourceLocked) return;
     absoluteCamera = cameraFromDevice(...value);
     if (phase === 'waiting' || source === 'relative') {
       if (source === 'relative') relativeCamera = undefined;
@@ -100,6 +109,8 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
     if (!value || (!receivedRelative && value.every((angle) => angle === 0))) return;
     receivedRelative = true;
     rawRelative = value;
+    const angle = screenAngle();
+    onSample('relative', cameraFromDevice(...value, angle), angle);
     if (source === 'relative') {
       emitCamera();
       return;
@@ -159,6 +170,7 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
     initialRelative = undefined;
     relativeMoved = false;
     absoluteCamera = undefined;
+    awaitingFresh = false;
     setPhase('off', message);
   }
 
@@ -184,15 +196,41 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint }) {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) detach();
-    else {
+    if (document.hidden) {
+      detach();
+      rawAbsolute = rawRelative = absoluteCamera = initialRelative = undefined;
+      relativeMoved = false;
+      if (phase === 'active') {
+        awaitingFresh = true;
+        onFreshness(false);
+      }
+    } else {
       attach();
-      if (phase === 'active') emitCamera();
     }
   });
 
   return {
     start, stop,
     lockSource() { sourceLocked = true; },
+    get screenAngle() { return screenAngle(); },
+    reading(kind) {
+      const raw = kind === 'relative' ? rawRelative : rawAbsolute;
+      return raw && cameraFromDevice(...raw, screenAngle());
+    },
+    useGyroscope() {
+      if (!rawRelative) return false;
+      sourceLocked = true;
+      source = 'relative';
+      setPhase('active');
+      emitCamera();
+      return true;
+    },
+    useCompass() {
+      sourceLocked = false;
+      if (source !== 'relative' || !rawAbsolute) return;
+      source = 'absolute';
+      setPhase('active');
+      emitCamera();
+    },
   };
 }

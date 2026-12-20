@@ -1,16 +1,20 @@
 import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
-import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
+import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
+import { createCameraFeed } from '../sensoren/kamera.mjs';
+import { cameraCrop, cameraFocalLength, DEFAULT_CAMERA_FIELD, projectCamera } from '../himmel/kamera.mjs';
+import { angleBetween, recognitionDrift, transferAlignment } from '../himmel/ausrichten.mjs';
 import { createPointing } from './peilung.mjs';
 import { starsAt } from '../himmel/sterne.mjs';
 import { nextJupiterRise, planetsAt } from '../himmel/planeten.mjs';
 import { paint } from '../grafik/himmel.mjs';
+import { paintStarChart } from '../grafik/sternkarte.mjs';
 import { createGlobeRenderer } from '../grafik/globus.mjs';
 import { setupUpdates, setupWakeLock } from './plattform.mjs';
 
 const element = (id) => document.getElementById(id);
 const map = element('map');
-const canvas = map.querySelector('canvas');
+const canvas = element('sky-image');
 const target = element('target');
 const root = document.documentElement;
 const timeButtons = [...element('test-times').querySelectorAll('button')];
@@ -74,6 +78,305 @@ const touchPoints = new Map();
 const globe = createGlobeRenderer(render);
 let lastTap = -Infinity;
 let hintShown = state.night;
+let frozenSky;
+let cameraZoom = 1;
+let recognition;
+let automaticAlignment;
+let recognitionMessage = '';
+let recognitionMessageTimer;
+const NO_RECOGNITION = 'Keine Sterne sicher erkannt. Freien Himmel suchen und Handy ruhig halten.';
+let cameraField = DEFAULT_CAMERA_FIELD;
+try {
+  const saved = Number(localStorage.getItem('sternkompass.cameraField'));
+  if (saved >= 50 && saved <= 90) cameraField = saved;
+} catch {
+  // The field of view can still be adjusted for this visit.
+}
+const cameraButton = element('camera');
+const cameraMix = element('camera-mix');
+const cameraFeed = createCameraFeed({
+  surface: element('camera-image'), fallback: element('camera-fallback'),
+  onChange() {
+    if (!cameraFeed.frozen) frozenSky = undefined;
+    if (!cameraFeed.active && recognition) finishRecognition();
+    render();
+  },
+  onPhoto() {
+    const crop = cameraZoom === 1 ? { x: 0, y: 0, width: cameraFeed.width, height: cameraFeed.height }
+      : cameraCrop(cameraFeed.width, cameraFeed.height, canvas.clientWidth, canvas.clientHeight, cameraZoom);
+    frozenSky = { camera, frame: skyFrame, mirrored: state.mirrored, field: cameraField,
+      zoom: cameraZoom, crop, videoWidth: cameraFeed.width, videoHeight: cameraFeed.height, date: new Date() };
+    pointing.cancelExposure();
+    render();
+  },
+});
+
+function finishRecognition(message = '') {
+  clearTimeout(recognitionMessageTimer);
+  recognitionMessageTimer = undefined;
+  recognition?.worker?.terminate();
+  recognition = undefined;
+  cameraFeed.cancelLightCapture();
+  recognitionMessage = message;
+}
+
+function correctedCamera(raw) {
+  if (!automaticAlignment) return pointing.corrected(raw);
+  return transferAlignment(raw, automaticAlignment.reference, automaticAlignment.solved);
+}
+
+function resetRecognition(message = '') {
+  automaticAlignment = undefined;
+  finishRecognition(message);
+  sensor.useCompass();
+  if (rawSensorCamera) sensorCamera = correctedCamera(rawSensorCamera);
+  render();
+  scheduleFollow();
+}
+
+function captureSample(kind, next, screenAngle) {
+  if (!recognition || recognition.worker) return;
+  const samples = recognition[kind];
+  if (screenAngle !== recognition.screenAngle ||
+      (samples.length && cameraDistance(samples[0].camera, next) > .4)) {
+    finishRecognition('Zu viel Bewegung. Handy auflegen oder Stativ nehmen.');
+    render();
+    return;
+  }
+  samples.push({ camera: next, time: performance.now() });
+}
+
+function meanReading(samples, end) {
+  if (!samples.length) return undefined;
+  return meanCamera(samples.map(({ camera, time }, index) => ({
+    camera, weight: Math.max(.001, (samples[index + 1]?.time ?? end) - time),
+  })));
+}
+
+function solveCapture(job, image) {
+  if (recognition !== job) return;
+  const end = performance.now();
+  const absolute = meanReading(job.absolute, end);
+  const relative = meanReading(job.relative, end);
+  if (!image || !(absolute || relative)) {
+    finishRecognition(NO_RECOGNITION);
+    render();
+    return;
+  }
+  try {
+    const worker = new Worker(new URL('../himmel/erkennung-worker.mjs', import.meta.url), { type: 'module' });
+    job.worker = worker;
+    worker.onmessage = ({ data: result }) => {
+      if (recognition !== job) return;
+      if (!result || sensor.screenAngle !== job.screenAngle || state.site !== job.site) {
+        finishRecognition(NO_RECOGNITION);
+        render();
+        return;
+      }
+      const useGyro = !!relative && !!sensor.reading('relative');
+      const reference = useGyro ? relative : absolute;
+      if (!reference) {
+        finishRecognition(NO_RECOGNITION);
+        render();
+        return;
+      }
+      const drift = recognitionDrift(automaticAlignment, relative, result.camera, end);
+      pointing.resetAlignment();
+      pointing.invalidateReadings();
+      automaticAlignment = {
+        reference, solved: result.camera, gyroscope: useGyro, capturedAt: end,
+        matches: result.matches.map(({ object }) => ({ catalogIndex: object.catalogIndex, id: object.id })),
+      };
+      if (useGyro) sensor.useGyroscope();
+      else sensor.useCompass();
+      const latest = sensor.reading(useGyro ? 'relative' : 'absolute') ?? reference;
+      rawSensorCamera = latest;
+      camera = sensorCamera = correctedCamera(latest);
+      cameraField = result.field;
+      saveCameraField();
+      pointing.recordRecognition({ count: result.matches.length, rms: result.rms, gyroscope: useGyro, drift });
+      let summary = result.matches.length + ' Sterne erkannt. Karte ausgerichtet';
+      if (drift) {
+        summary += ', lag ' + drift.angle.toLocaleString('de', {
+          minimumFractionDigits: 1, maximumFractionDigits: 1,
+        }) + '° daneben.';
+      } else {
+        const offset = absolute && Math.round(Math.abs(northOffset(result.camera, absolute)));
+        summary += (absolute ? ', Kompass lag ' + offset + '° daneben.' : '.') +
+          (useGyro ? ' Lage danach: Kreisel.' : ' Kein Kreisel verfügbar. Lage danach: Kompass.');
+      }
+      finishRecognition(summary);
+      recognitionMessageTimer = setTimeout(() => {
+        recognitionMessageTimer = undefined;
+        recognitionMessage = '';
+        render();
+      }, 8000);
+      render();
+    };
+    worker.onerror = () => {
+      if (recognition !== job) return;
+      finishRecognition(NO_RECOGNITION);
+      render();
+    };
+    worker.postMessage({ image, context: { camera: relative ?? absolute, field: job.field, objects: job.objects } },
+      [image.sum.buffer]);
+  } catch {
+    finishRecognition(NO_RECOGNITION);
+    render();
+  }
+}
+
+element('recognize').addEventListener('click', () => {
+  if (recognition) {
+    finishRecognition();
+    render();
+    return;
+  }
+  if (!cameraFeed.active || followPhase !== 'active' || frozenSky || cameraFeed.exposing) return;
+  finishRecognition();
+  const job = {
+    screenAngle: sensor.screenAngle, site: state.site, field: cameraField,
+    absolute: [], relative: [],
+    objects: [
+      ...skyFrame.stars.map((object, catalogIndex) => ({ ...object, key: 'star-' + catalogIndex, catalogIndex })),
+      ...skyFrame.planets.map(object => ({ ...object, key: object.id, kind: 'planet', magnitude: -1 })),
+    ].filter(object => object.altitude > 0),
+  };
+  if (!cameraFeed.captureLight(image => solveCapture(job, image))) return;
+  recognition = job;
+  for (const kind of ['absolute', 'relative']) {
+    const reading = sensor.reading(kind);
+    if (reading) captureSample(kind, reading, job.screenAngle);
+  }
+  recognitionMessage = 'Sterne werden gesucht. Handy ruhig halten.';
+  render();
+});
+element('recognition-reset').addEventListener('click', () => resetRecognition());
+function dismissRecognitionNotice(event) {
+  if (recognition || recognitionMessageTimer || !recognitionMessage ||
+      !event.target.closest('button, input, summary')) return;
+  recognitionMessage = '';
+  scheduleRender();
+}
+document.querySelector('main').addEventListener('click', dismissRecognitionNotice, true);
+document.querySelector('main').addEventListener('input', dismissRecognitionNotice);
+
+function saveCameraField() {
+  try { localStorage.setItem('sternkompass.cameraField', String(cameraField)); } catch {}
+}
+
+function renderCamera(sky) {
+  const active = sky && cameraFeed.active;
+  if (!active && !cameraFeed.pending && cameraZoom !== 1) {
+    cameraZoom = 1;
+    touchPoints.clear();
+    pinch = undefined;
+  }
+  const photo = active && cameraFeed.frozen;
+  const mix = photo ? 50 : cameraMix.valueAsNumber;
+  cameraButton.hidden = !sky || followPhase === 'off';
+  text(cameraButton, cameraFeed.pending ? 'Kamera abbrechen' : active ? 'Kamera aus' : 'Kamera');
+  cameraButton.setAttribute('aria-pressed', String(active || cameraFeed.pending));
+  element('camera-controls').hidden = !active;
+  element('camera-photo').hidden = photo;
+  element('camera-photo').disabled = cameraFeed.exposing || !!recognition;
+  const recognize = element('recognize');
+  recognize.hidden = !active || followPhase !== 'active' || photo;
+  recognize.disabled = cameraFeed.exposing || !pointing.readingAvailable;
+  recognize.setAttribute('aria-pressed', String(!!recognition));
+  element('recognition-reset').hidden = !automaticAlignment || !sky;
+  element('photo-save').hidden = element('photo-close').hidden = !photo;
+  cameraMix.disabled = photo;
+  element('camera-wider').disabled = photo || cameraField >= 90;
+  element('camera-narrower').disabled = photo || cameraField <= 50;
+  if (active) {
+    text(element('camera-angle'), cameraField.toLocaleString('de', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '°');
+    text(element('camera-zoom-factor'), cameraZoom.toLocaleString('de', { maximumFractionDigits: 1 }) + '×');
+    element('camera-zoom-out').disabled = photo || !!recognition || cameraZoom <= 1;
+    element('camera-zoom-reset').disabled = photo || !!recognition || cameraZoom <= 1;
+    element('camera-zoom-in').disabled = photo || !!recognition || cameraZoom >= 8;
+    cameraFeed.setView(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1, cameraZoom);
+  } else if (cameraFeed.pending) {
+    cameraFeed.setView(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1, 1);
+  }
+  const status = cameraFeed.exposing ? 'Foto wird aufgenommen …' : cameraFeed.message || recognitionMessage;
+  element('camera-status').hidden = !sky || !status;
+  text(element('camera-status'), status);
+  cameraFeed.setPalette(state.night, state.light);
+  if (active) {
+    map.style.setProperty('--camera-opacity', String(Math.min(1, mix / 50)));
+    map.style.setProperty('--camera-mirror', (frozenSky?.mirrored ?? state.mirrored) ? '-1' : '1');
+  }
+  canvas.style.opacity = active ? String(Math.min(1, (100 - mix) / 50)) : '';
+  return active;
+}
+
+cameraButton.addEventListener('click', () => {
+  if (cameraFeed.pending || cameraFeed.active) {
+    cameraFeed.stop();
+  } else if (followPhase !== 'off' && state.view === 'sky' && !moving) {
+    cameraMix.value = 50;
+    cameraFeed.setPalette(state.night, state.light);
+    void cameraFeed.start();
+  }
+});
+cameraMix.addEventListener('input', render);
+function setCameraZoom(value) {
+  const zoom = Math.max(1, Math.min(8, value));
+  if (!cameraFeed.active || frozenSky || recognition || zoom === cameraZoom) return;
+  cameraZoom = zoom;
+  scheduleRender();
+}
+element('camera-zoom-out').addEventListener('click', () => setCameraZoom(cameraZoom / 2));
+element('camera-zoom-in').addEventListener('click', () => setCameraZoom(cameraZoom * 2));
+element('camera-zoom-reset').addEventListener('click', () => setCameraZoom(1));
+for (const [id, step] of [['camera-narrower', -.5], ['camera-wider', .5]]) {
+  element(id).addEventListener('click', () => {
+    cameraField = Math.max(50, Math.min(90, Math.round((cameraField + step) * 10) / 10));
+    saveCameraField();
+    render();
+  });
+}
+element('camera-photo').addEventListener('click', cameraFeed.takePhoto);
+element('photo-close').addEventListener('click', cameraFeed.closePhoto);
+element('photo-save').addEventListener('click', () => {
+  if (!frozenSky) return;
+  const snapshot = frozenSky;
+  const image = document.createElement('canvas');
+  image.width = Math.round(snapshot.crop.width);
+  image.height = Math.round(snapshot.crop.height);
+  cameraFeed.paintPhoto(image, snapshot.crop);
+  const ctx = image.getContext('2d');
+  if (snapshot.mirrored) {
+    ctx.save();
+    ctx.translate(image.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(image, 0, 0);
+    ctx.restore();
+  }
+  const scale = Math.max(1, Math.max(image.width, image.height) / 900);
+  const width = image.width / scale, height = image.height / scale;
+  const cameraFocal = cameraFocalLength(snapshot.videoWidth, snapshot.videoHeight,
+    width, height, snapshot.field, snapshot.zoom);
+  const ink = state.night ? 'hsl(0 80% ' + Math.min(state.light, 67) + '%)' : '#dce6fa';
+  ctx.scale(scale, scale);
+  paintStarChart(ctx, snapshot.frame, snapshot.camera, width, height, {
+    ...state, mirrored: snapshot.mirrored, cameraFocal, photoOverlay: true, hideSkyObjects: false,
+  }, ink);
+  image.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const date = snapshot.date;
+    const localDate = [date.getFullYear(), date.getMonth() + 1, date.getDate(),
+      date.getHours(), date.getMinutes(), date.getSeconds()]
+      .map((part) => String(part).padStart(2, '0')).join('-');
+    link.download = 'sternkompass-' + localDate + '.jpg';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, 'image/jpeg', .92);
+});
 
 function nowUtc() {
   return new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
@@ -181,14 +484,32 @@ function renderGuide(active, point, vector, covered = false) {
 function render() {
   const sky = state.view === 'sky';
   const following = followPhase === 'active';
-  state.headingKnown = pointing.headingKnown;
-  pointing.render(sky && !moving);
-  const point = paint(canvas, state, system, camera, progress, globe, skyFrame);
+  state.headingKnown = !!automaticAlignment || pointing.headingKnown;
+  const cameraOn = renderCamera(sky && !moving);
+  const basis = frozenSky?.camera ?? camera;
+  const other = pointing.target;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const cameraFocal = cameraOn
+    ? cameraFocalLength(cameraFeed.width, cameraFeed.height, width, height,
+      frozenSky?.field ?? cameraField, cameraZoom) : 0;
+  const aiming = cameraOn && !frozenSky && (pointing.aligning ||
+    pointing.hideSecondOverlay(!!other && angleBetween(basis.forward, other.vector) < 15));
+  const onlyCamera = cameraOn && !frozenSky && cameraMix.valueAsNumber === 100;
+  const recognizedObjects = cameraOn && !frozenSky && cameraMix.valueAsNumber > 0
+    ? automaticAlignment?.matches.map(({ catalogIndex, id }) =>
+      id ? skyFrame.planets.find(object => object.id === id) : skyFrame.stars[catalogIndex]).filter(Boolean)
+    : undefined;
+  const chartState = cameraOn || recognizedObjects ? { ...state, cameraFocal, hideSkyObjects: aiming,
+    mirrored: frozenSky?.mirrored ?? state.mirrored, photoOverlay: !!frozenSky, recognizedObjects } : state;
+  pointing.render(sky && !moving, !!frozenSky);
+  element('camera-aim').hidden = !aiming;
+  const point = paint(canvas, chartState, system, basis, progress, globe, frozenSky?.frame ?? skyFrame);
   for (const marker of point.markers) {
     const button = markerButtons.get(marker.id);
     const onScreen = marker.visible && marker.x >= 0 && marker.x <= canvas.clientWidth &&
       marker.y >= 0 && marker.y <= canvas.clientHeight;
-    button.hidden = !sky || moving || !onScreen || (marker.altitude < 0 && marker.id !== 'jupiter');
+    button.hidden = !sky || moving || aiming || onlyCamera || !!frozenSky || !onScreen ||
+      (marker.altitude < 0 && marker.id !== 'jupiter');
     if (!button.hidden) {
       button.style.left = marker.x + 'px';
       button.style.top = marker.y + 'px';
@@ -221,7 +542,8 @@ function render() {
   for (const id of ['center', 'fly', 'back', 'time-now']) element(id).disabled = moving || (!sky && id === 'time-now');
   const { azimuth, altitude } = anglesFromVector(camera.forward);
   const heading = state.headingKnown ? 'Azimut ' + (Math.round(azimuth) % 360) + '° · ' : '';
-  const pointingLabel = pointing.name ? 'ausgerichtet an ' + pointing.name
+  const pointingLabel = automaticAlignment ? 'ausgerichtet durch Sternerkennung'
+    : pointing.name ? 'ausgerichtet an ' + pointing.name
     : state.headingKnown ? 'Kompass, ungefähr' : 'nicht ausgerichtet';
   const hint = element('compass-hint');
   if (!hint.hidden) text(hint, 'Kompass springt: Handy als Acht bewegen.' + (pointing.name ? ' Bitte neu ausrichten.' : ''));
@@ -234,15 +556,18 @@ function render() {
     : [selected?.id === 'jupiter' ? 'Jupiter ausgewählt · Doppeltipp zum Flug'
       : selected ? selected.name + ' ausgewählt' : '',
       !state.headingKnown ? 'Bitte an einem bekannten Objekt ausrichten.'
-        : riseText || (selected ? '' : (following ? 'Handy ausrichten · Objekt antippen' : 'Wischen zum Ausrichten · Objekt antippen'))]
+        : riseText || (selected || (following && !element('camera-status').hidden) ? ''
+          : (following ? 'Handy ausrichten · Objekt antippen' : 'Wischen zum Ausrichten · Objekt antippen'))]
       .filter(Boolean).join(' · '));
-  const other = pointing.target;
+  if (!element('status').textContent) element('status').hidden = true;
   const guideVector = other?.vector ?? vectorFromAngles(system.azimuth, system.altitude);
-  const width = canvas.clientWidth, height = canvas.clientHeight;
-  const guidePoint = other ? project(guideVector, camera, width, height, state.mirrored) : point;
+  const guidePoint = !other ? point : cameraOn
+    ? projectCamera(guideVector, basis, width, height, chartState.mirrored, cameraFocal)
+    : project(guideVector, basis, width, height, state.mirrored);
   const ring = element('second-ring');
   let showRing = false;
-  if (other && sky && !moving && guidePoint.visible && guidePoint.x >= 0 && guidePoint.x <= width) {
+  if (other && sky && !moving && !aiming && !onlyCamera && !frozenSky &&
+      guidePoint.visible && guidePoint.x >= 0 && guidePoint.x <= width) {
     const top = element('map-top');
     const bottom = element('map-notices');
     const radius = 22;
@@ -254,8 +579,10 @@ function render() {
     }
   }
   ring.hidden = !showRing;
-  renderGuide(following && state.headingKnown && sky && !moving && !pointing.aligning &&
-    (!pointing.testing || !!other), guidePoint, guideVector, !!other && ring.hidden);
+  renderGuide(following && state.headingKnown && sky && !moving && !aiming && !frozenSky &&
+    (!onlyCamera || !!other) && !pointing.aligning &&
+    (!pointing.testing || !!other), guidePoint, guideVector,
+    !!other && ring.hidden);
   const clock = element('clock');
   if (clock.dateTime !== state.utc) {
     clock.dateTime = state.utc;
@@ -316,18 +643,24 @@ function followCamera(now) {
     return;
   }
   camera = smoothCamera(camera, sensorCamera, now - followTime);
+  cameraFeed.noteMapFrame(now);
   render();
   followTime = camera === sensorCamera ? 0 : now;
   if (followTime) scheduleFollow();
 }
 
 pointing = createPointing({
-  element, version: '0.3.2', onChange: render,
-  isSky: () => !moving && state.view === 'sky',
+  element, version: '0.5.0', onChange: render,
+  isSky: () => !moving && state.view === 'sky' && !frozenSky,
+  cameraActive: () => cameraFeed.active && cameraMix.valueAsNumber > 0,
   onCalibration(aim) {
-    if (aim) sensor.lockSource();
-    if (rawSensorCamera) sensorCamera = pointing.corrected(rawSensorCamera);
-    if (aim && state.view === 'sky' && !moving) camera = pointing.corrected(aim);
+    if (aim) {
+      automaticAlignment = undefined;
+      finishRecognition();
+      sensor.lockSource();
+    }
+    if (rawSensorCamera) sensorCamera = correctedCamera(rawSensorCamera);
+    if (aim && state.view === 'sky' && !moving) camera = correctedCamera(aim);
     render();
     scheduleFollow();
   },
@@ -335,6 +668,7 @@ pointing = createPointing({
 pointing.updateSky(skyFrame);
 
 const sensor = createOrientationSensor({
+  onSample: captureSample,
   onState(phase, message, source) {
     const wasActive = followPhase === 'active';
     followPhase = phase;
@@ -344,6 +678,10 @@ const sensor = createOrientationSensor({
     text(notice, message);
     if (phase === 'off' && message) sensorNoticeTimeout = window.setTimeout(hideSensorNotice, 10000);
     if (phase === 'off') {
+      automaticAlignment = undefined;
+      finishRecognition();
+      cameraFeed.stop('', false);
+      frozenSky = undefined;
       if (wasActive && state.view === 'sky') camera = levelCamera(camera);
       else if (wasActive && sensorCamera) earthCamera = levelCamera(sensorCamera);
       sensorCamera = undefined;
@@ -358,9 +696,22 @@ const sensor = createOrientationSensor({
   },
   onCamera(next, screenAngle) {
     rawSensorCamera = next;
+    if (!pointing.readingAvailable) scheduleRender();
     pointing.record(next, screenAngle);
-    sensorCamera = pointing.corrected(next);
+    sensorCamera = correctedCamera(next);
     scheduleFollow();
+  },
+  onFreshness(fresh) {
+    const notice = element('sensor-status');
+    if (!fresh) {
+      if (automaticAlignment?.gyroscope) resetRecognition('Bitte neu erkennen.');
+      pointing.invalidateReadings();
+      stopFollowingFrames();
+      sensorCamera = rawSensorCamera = undefined;
+    }
+    text(notice, fresh ? '' : 'Noch kein neuer Lagewert. Handy kurz bewegen.');
+    notice.hidden = fresh;
+    render();
   },
   onCompassHint(visible) {
     pointing.setHint(visible);
@@ -383,6 +734,9 @@ function fly(toJupiter) {
   stopFollowingFrames();
   const start = camera;
   if (toJupiter) {
+    finishRecognition();
+    cameraFeed.stop('', false);
+    frozenSky = undefined;
     earthCamera = start;
     state.zoom = 1;
   }
@@ -420,6 +774,16 @@ function hideSensorNotice() {
 
 map.addEventListener('pointerdown', (event) => {
   if (followPhase === 'off') hideSensorNotice();
+  if (cameraFeed.active && !frozenSky && event.pointerType === 'touch' &&
+      !event.target.closest('#map-top, #map-notices')) {
+    touchPoints.set(event.pointerId, [event.clientX, event.clientY]);
+    if (touchPoints.size === 2) {
+      for (const id of touchPoints.keys()) map.setPointerCapture(id);
+      const distance = pinchDistance();
+      pinch = distance > 0 ? { distance, zoom: cameraZoom } : undefined;
+      gesture = undefined;
+    }
+  }
   if (!moving && state.view === 'jupiter' && event.pointerType === 'touch') {
     map.setPointerCapture(event.pointerId);
     touchPoints.set(event.pointerId, [event.clientX, event.clientY]);
@@ -447,8 +811,13 @@ function pinchDistance() {
 map.addEventListener('pointermove', (event) => {
   if (touchPoints.has(event.pointerId)) {
     touchPoints.set(event.pointerId, [event.clientX, event.clientY]);
-    if (pinch && touchPoints.size === 2) setZoom(pinch.zoom * pinchDistance() / pinch.distance);
-    return;
+    if (pinch && touchPoints.size === 2) {
+      const zoom = pinch.zoom * pinchDistance() / pinch.distance;
+      if (cameraFeed.active) setCameraZoom(zoom);
+      else setZoom(zoom);
+      return;
+    }
+    if (!cameraFeed.active) return;
   }
   if (followPhase === 'active' || !gesture || gesture.id !== event.pointerId) return;
   const dx = event.clientX - gesture.x;
@@ -470,7 +839,7 @@ for (const name of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointerca
     if (name === 'lostpointercapture' && event.target !== map) return;
     if (touchPoints.delete(event.pointerId)) {
       const distance = touchPoints.size === 2 ? pinchDistance() : 0;
-      pinch = distance > 0 ? { distance, zoom: state.zoom } : undefined;
+      pinch = distance > 0 ? { distance, zoom: cameraFeed.active ? cameraZoom : state.zoom } : undefined;
     }
     if (gesture?.id === event.pointerId) gesture = undefined;
   });
@@ -645,6 +1014,7 @@ element('forget-location').addEventListener('click', () => {
 window.setInterval(tick, 250);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    if (cameraFeed.active || cameraFeed.pending) cameraFeed.stop();
     heldPointers.clear();
     holdUntil = 0;
     window.clearTimeout(holdTimeout);
@@ -654,6 +1024,7 @@ document.addEventListener('visibilitychange', () => {
     scheduleFollow();
   }
 });
+window.addEventListener('pagehide', () => cameraFeed.stop('', false));
 applyNight();
 new ResizeObserver(render).observe(map);
 render();

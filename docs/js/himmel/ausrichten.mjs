@@ -1,4 +1,4 @@
-import { anglesFromVector } from './lage.mjs';
+import { anglesFromVector, cameraDistance } from './lage.mjs';
 
 const DEG = Math.PI / 180;
 const BRIGHT_PLANETS = new Set(['jupiter', 'mars', 'saturn', 'venus']);
@@ -42,11 +42,37 @@ export function alignCamera(camera, starVector) {
   return { yaw, pitch };
 }
 
-export function applyAlignment(camera, { yaw, pitch }) {
+export function applyAlignment(camera, { yaw, pitch, roll = 0 }) {
   const adjusted = pitchCamera(camera, pitch);
   const cosine = Math.cos(yaw * DEG), sine = Math.sin(yaw * DEG);
   const rotate = ({ x, y, z }) => ({ x: cosine*x + sine*y, y: cosine*y - sine*x, z });
-  return { forward: rotate(adjusted.forward), right: rotate(adjusted.right), up: rotate(adjusted.up) };
+  const right = rotate(adjusted.right), up = rotate(adjusted.up);
+  const c = Math.cos(roll * DEG), s = Math.sin(roll * DEG);
+  const mix = (a, b) => ({ x: a*right.x + b*up.x, y: a*right.y + b*up.y, z: a*right.z + b*up.z });
+  return { forward: rotate(adjusted.forward), right: mix(c, s), up: mix(-s, c) };
+}
+
+export function transferAlignment(camera, reference, solved) {
+  // Rotate between the two world frames, keeping the correction fixed on a slew.
+  function rotate(v) {
+    const dot = (w) => v.x*w.x + v.y*w.y + v.z*w.z;
+    const r = dot(reference.right), u = dot(reference.up), f = dot(reference.forward);
+    return {
+      x: r*solved.right.x + u*solved.up.x + f*solved.forward.x,
+      y: r*solved.right.y + u*solved.up.y + f*solved.forward.y,
+      z: r*solved.right.z + u*solved.up.z + f*solved.forward.z,
+    };
+  }
+  return { forward: rotate(camera.forward), right: rotate(camera.right), up: rotate(camera.up) };
+}
+
+export function recognitionDrift(previous, relative, solved, capturedAt) {
+  if (!previous?.gyroscope || !relative) return undefined;
+  const predicted = transferAlignment(relative, previous.reference, previous.solved);
+  return {
+    seconds: Math.round((capturedAt - previous.capturedAt) / 1000),
+    angle: cameraDistance(predicted, solved),
+  };
 }
 
 export function secondStars(stars, firstVector) {

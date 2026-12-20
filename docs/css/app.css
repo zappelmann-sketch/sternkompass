@@ -48,6 +48,39 @@ button[aria-pressed=true] { color: var(--accent); }
   background: var(--bg);
 }
 canvas { display: block; width: 100%; height: 100%; }
+#camera-image, #camera-fallback {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  opacity: var(--camera-opacity, 1);
+  transform: scaleX(var(--camera-mirror, 1));
+}
+#map { isolation: isolate; }
+#sky-image { position: relative; }
+#camera-field, #camera-zoom, #camera-controls label { display: inline-flex; align-items: center; gap: .4rem; }
+#camera-mix { width: min(8rem, 36vw); min-height: 44px; accent-color: var(--accent); }
+#camera-field button, #camera-zoom button { min-width: 44px; }
+#camera-field, #camera-zoom { flex-wrap: wrap; }
+#camera-controls { flex: 0 0 100%; }
+@media (max-width: 430px) and (orientation: portrait) {
+  /* Make room for capture below the first row when the night slider is visible. */
+  :root[data-night] section:has(> #camera-controls:not([hidden])) > :not(#follow, #camera, #camera-controls) {
+    order: 1;
+  }
+}
+#camera-status { flex: 0 0 100%; margin: 0; }
+@media (max-width: 430px) {
+  #camera-mix { width: 2.75rem; }
+  #camera-photo, #recognize { padding-inline: .4rem; }
+}
+@media (max-width: 380px) and (orientation: portrait) {
+  section:has(> #camera-controls:not([hidden])) { row-gap: .2rem; }
+  section:has(> #camera-controls:not([hidden])) > button:not(#follow, #camera),
+  section:has(> #camera-controls:not([hidden])) #align { padding-inline: .4rem; }
+  section:has(> #camera-controls:not([hidden])) #center[data-following] { display: none; }
+}
+#map-notices:has(#camera-aim:not([hidden])) > [data-pointing-instruction] { display: none; }
 #target, .planet-target {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -96,22 +129,22 @@ footer { margin-top: .75rem; font-size: .875rem; }
 
 #test-times, #jupiter-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 :root[data-night] { -webkit-tap-highlight-color: transparent; }
-:root[data-night] #brightness {
+:root[data-night] :is(#brightness, #camera-mix) {
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
-:root[data-night] #brightness::-webkit-slider-runnable-track {
+:root[data-night] :is(#brightness, #camera-mix)::-webkit-slider-runnable-track {
   height: 8px;
   border-radius: 4px;
   background: #651717;
 }
-:root[data-night] #brightness::-moz-range-track {
+:root[data-night] :is(#brightness, #camera-mix)::-moz-range-track {
   height: 8px;
   border-radius: 4px;
   background: #651717;
 }
-:root[data-night] #brightness::-webkit-slider-thumb {
+:root[data-night] :is(#brightness, #camera-mix)::-webkit-slider-thumb {
   appearance: none;
   width: 22px;
   height: 22px;
@@ -120,7 +153,7 @@ footer { margin-top: .75rem; font-size: .875rem; }
   border-radius: 50%;
   background: var(--accent);
 }
-:root[data-night] #brightness::-moz-range-thumb {
+:root[data-night] :is(#brightness, #camera-mix)::-moz-range-thumb {
   width: 20px;
   height: 20px;
   border: 1px solid var(--ink);

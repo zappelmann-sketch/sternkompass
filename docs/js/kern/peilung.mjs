@@ -1,5 +1,6 @@
 import { alignCamera, alignmentObjects, angleBetween, applyAlignment, classifyMeasurement, secondStars, suggestFirstStar } from '../himmel/ausrichten.mjs';
 import { anglesFromVector, meanCamera } from '../himmel/lage.mjs';
+import { directionName, wrapAzimuth } from '../himmel/skalen.mjs';
 
 const WINDOW_MS = 400;
 const TIMER_WINDOW_MS = 1000;
@@ -13,7 +14,41 @@ const degree = (number) => degrees.format(Math.abs(number) < .05 ? 0 : number).r
 const sourceName = (source) => source === 'absolute' ? 'absolut' : 'relativ';
 const cameraLabel = (used) => 'Gezielt: ' + (used ? 'mit Kamera' : 'ohne Kamera');
 
-export function formatPointingReport(version, utc, sessions) {
+const HISTORY_KEY = 'sternkompass.recognitionHistory';
+const MAX_ATTEMPTS = 30;
+
+export function recognitionLine(date, { count, rms, motion, drift, gyroscope, azimuth, altitude }) {
+  const time = date.toTimeString().slice(0, 8);
+  const outcome = count ? count + ' Sterne, Rest ' + degree(rms)
+    : motion ? 'zu viel Bewegung' : 'keine sicher erkannt';
+  const heading = Number.isFinite(azimuth)
+    ? Math.round(wrapAzimuth(azimuth)) % 360 + '° ' + directionName(azimuth)
+    : 'Richtung unbekannt';
+  const offset = drift ? 'Drift ' + degree(drift.angle) + ' in ' + drift.seconds + ' s' : '–';
+  return [time, outcome, heading + ', ' + Math.round(altitude) + '°', offset,
+    gyroscope ? 'Kreisel' : 'Kompass'].join(' · ');
+}
+
+export function createRecognitionHistory(getStore = () => sessionStorage) {
+  // Persist only the displayed lines, never the observing site or raw sensor samples.
+  let lines = [];
+  try {
+    const saved = JSON.parse(getStore().getItem(HISTORY_KEY));
+    if (Array.isArray(saved)) lines = saved.filter(line => typeof line === 'string').slice(-MAX_ATTEMPTS);
+  } catch {
+    // The in-memory report is still available when storage is disabled.
+  }
+  return {
+    lines,
+    add(entry, date = new Date()) {
+      lines.push(recognitionLine(date, entry));
+      if (lines.length > MAX_ATTEMPTS) lines.shift();
+      try { getStore().setItem(HISTORY_KEY, JSON.stringify(lines)); } catch {}
+    },
+  };
+}
+
+export function formatPointingReport(version, utc, sessions, history = []) {
   const lines = ['Sternkompass · Testbericht', 'App-Version: ' + version, 'Datum/Uhrzeit (UTC): ' + utc];
   for (const session of sessions) {
     if (session.recognition) {
@@ -43,6 +78,7 @@ export function formatPointingReport(version, utc, sessions) {
         'Bildschirmwinkel: ' + degree(result.screenAngle) + ' · Acht-Hinweis: ' + (result.hint ? 'ja' : 'nein'));
     }
   }
+  if (history.length) lines.push('', 'Erkennungen dieser Sitzung', ...history.slice(-MAX_ATTEMPTS));
   return lines.join('\n');
 }
 
@@ -68,6 +104,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   const fallback = element('report-text');
   const samples = [];
   const sessions = [];
+  const history = createRecognitionHistory();
   let skyFrame;
   let source;
   let alignment;
@@ -251,7 +288,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     if (secondButton.getAttribute('aria-pressed') !== pressed) secondButton.setAttribute('aria-pressed', pressed);
     const action = activeTest ? 'Zweitstern-Test beenden' : 'Zweiten Stern prüfen';
     if (secondButton.textContent !== action) secondButton.textContent = action;
-    copy.hidden = !sessions.length || !sky;
+    copy.hidden = (!sessions.length && !history.lines.length) || !sky;
     element('second-result').hidden = !resultText || !sky;
     if (!sky) {
       cancelCountdown();
@@ -490,8 +527,8 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   });
 
   copy.addEventListener('click', async () => {
-    if (!sessions.length) return;
-    const report = formatPointingReport(version, new Date().toISOString(), sessions);
+    if (!sessions.length && !history.lines.length) return;
+    const report = formatPointingReport(version, new Date().toISOString(), sessions, history.lines);
     try {
       await navigator.clipboard.writeText(report);
       fallback.hidden = true;
@@ -509,7 +546,12 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   return {
     record, updateSky, render, setSource, corrected,
     resetAlignment: reset,
-    recordRecognition(recognition) { sessions.push({ recognition }); },
+    recordRecognition(recognition, basis, headingKnown, capturedAt) {
+      if (recognition.count) sessions.push({ recognition });
+      const { azimuth, altitude } = anglesFromVector(basis.forward);
+      history.add({ ...recognition, altitude, azimuth: headingKnown ? azimuth : undefined,
+        gyroscope: recognition.gyroscope ?? (source === 'relative') }, capturedAt);
+    },
     get readingAvailable() { return samples.length > 0; },
     cancelExposure() {
       readingGeneration++;

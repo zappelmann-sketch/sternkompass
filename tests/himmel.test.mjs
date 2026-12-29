@@ -6,7 +6,7 @@ import { BOCHUM } from '../docs/js/himmel/jupiter.mjs';
 import { cameraCrop, cameraFocalLength, DEFAULT_CAMERA_FIELD, projectCamera } from '../docs/js/himmel/kamera.mjs';
 import { createOrientationSensor } from '../docs/js/sensoren/ausrichtung.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
-import { formatPointingReport } from '../docs/js/kern/peilung.mjs';
+import { createRecognitionHistory, formatPointingReport, recognitionLine } from '../docs/js/kern/peilung.mjs';
 import { alignCamera, alignmentObjects, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, recognitionDrift, secondStars, suggestFirstStar, transferAlignment } from '../docs/js/himmel/ausrichten.mjs';
 import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
 import { starsAt } from '../docs/js/himmel/sterne.mjs';
@@ -390,4 +390,94 @@ test('Re-recognition measures gyro drift at the new exposure, including roll', (
   ]);
   assert.match(report, /31 Sterne, Rest 0,1°\nLage danach: Kreisel\nSeit der letzten Erkennung: 240 s, Karte lag 0,6° daneben/);
   assert.equal(report.split('Seit der letzten Erkennung:').length, 2);
+});
+
+test('Star labels avoid both measuring strips while their light points stay on the chart', (t) => {
+  const calls = { stars: 0, names: [] };
+  const ctx = {
+    globalAlpha: 1,
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, strokeText() {}, arc() {},
+    drawImage() { calls.stars++; },
+    fillText(name) { calls.names.push(name); },
+    measureText(name) { return { width: name.length * 7 }; },
+  };
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  t.after(() => { delete globalThis.document; });
+  const camera = cameraFromAngles(285, 52);
+  const width = 400, height = 300, cameraFocal = 300;
+  function star(name, x, y) {
+    const vector = {};
+    for (const axis of ['x', 'y', 'z']) {
+      vector[axis] = camera.forward[axis] + camera.right[axis] * (x - width/2) / cameraFocal
+        - camera.up[axis] * (y - height/2) / cameraFocal;
+    }
+    return { name, magnitude: 1, vector };
+  }
+  const frame = {
+    stars: [star('Alhena', 23, 124), star('Bellatrix', 24, 195),
+      star('Rigel', 180, 43), star('Sirius', 220, 150)], planets: [],
+  };
+  const state = {
+    cameraFocal, night: false, light: 48, headingKnown: false,
+    scaleBounds: [{ left: 80, right: 320, top: 10, bottom: 60 },
+      { left: 8, right: 94, top: 60, bottom: 240 }],
+  };
+  paintStarChart(ctx, frame, camera, width, height, state, '#fff');
+  assert.equal(calls.stars, 4);
+  assert.deepEqual(calls.names, ['Sirius']);
+  assert.equal(state.scaleBounds.length, 2);
+  calls.names.length = 0;
+  paintStarChart(ctx, frame, camera, width, height, { ...state, scaleBounds: undefined }, '#fff');
+  assert.deepEqual(calls.names.sort(), ['Alhena', 'Bellatrix', 'Rigel', 'Sirius']);
+});
+
+test('Recognition history preserves the old wording and records local time and drift separately', () => {
+  const local = new Date(2026, 11, 29, 4, 9, 2);
+  const first = { count: 29, rms: .108, gyroscope: true, azimuth: 285.2, altitude: 51.8 };
+  const again = { ...first, count: 31, drift: { seconds: 240, angle: .58 } };
+  const entries = [first, { ...first, count: 0, motion: true }, { ...first, count: 0, gyroscope: false }, again];
+  const lines = entries.map(entry => recognitionLine(local, entry));
+  assert.deepEqual(lines, [
+    '04:09:02 · 29 Sterne, Rest 0,1° · 285° WNW, 52° · – · Kreisel',
+    '04:09:02 · zu viel Bewegung · 285° WNW, 52° · – · Kreisel',
+    '04:09:02 · keine sicher erkannt · 285° WNW, 52° · – · Kompass',
+    '04:09:02 · 31 Sterne, Rest 0,1° · 285° WNW, 52° · Drift 0,6° in 240 s · Kreisel',
+  ]);
+  const sessions = [{ recognition: first }, { recognition: again }];
+  const header = formatPointingReport('0.5.1',local.toISOString(),sessions);
+  const report = formatPointingReport('0.5.1',local.toISOString(),sessions,lines);
+  assert.match(header,/Seit der letzten Erkennung: 240 s, Karte lag 0,6° daneben/);
+  assert.equal(report, header + '\n\nErkennungen dieser Sitzung\n' + lines.join('\n'));
+  assert.doesNotMatch(recognitionLine(local, { altitude: 32.6 }), /0° N/);
+});
+
+test('Recognition history keeps the last 30 attempts oldest first across reloads', () => {
+  const contents = new Map();
+  const storage = { getItem: key => contents.get(key) ?? null, setItem: (key, value) => contents.set(key, value) };
+  const history = createRecognitionHistory(() => storage);
+  for (let i=0; i<35; i++) {
+    history.add({ azimuth: 359.8, altitude: -5, motion: true, latitude: 50.123456, longitude: 10.321654 },
+      new Date(2026, 11, 29, 4, 0, i));
+  }
+  const restored = createRecognitionHistory(() => storage);
+  assert.equal(restored.lines.length, 30);
+  assert.match(restored.lines[0], /^04:00:05 · zu viel Bewegung · 0° N, -5°/);
+  assert.match(restored.lines.at(-1), /^04:00:34/);
+  assert.doesNotMatch([...contents.values()][0], /50\.123456|10\.321654/);
+  assert.match(formatPointingReport('0.5.1','2026-12-29T04:02:00Z',[],restored.lines),/Erkennungen dieser Sitzung/);
+  const blocked = createRecognitionHistory(() => { throw Error('unavailable'); });
+  blocked.add({ altitude: 15 });
+  assert.equal(blocked.lines.length, 1);
+});
+
+test('Service worker cache and test report use the release shown in the footer', () => {
+  const read = path => readFileSync(new URL('../docs/' + path, import.meta.url), 'utf8');
+  const footer = read('index.html').match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)[1];
+  const version = footer.match(/Version\s+<span id="app-version">(\d+\.\d+\.\d+)<\/span>/)[1];
+  const cache = read('sw.js').match(/const CACHE = ['"]([^'"]+)['"]/)[1];
+  assert.equal(cache, 'sternkompass-' + version);
+  const wiring = read('js/kern/app.mjs');
+  assert.match(wiring, /createPointing\(\{\s*element, version: element\('app-version'\)\.textContent/);
+  const report = formatPointingReport(version, '2026-12-29T04:02:00Z', []);
+  assert.equal(report.split('\n')[1], 'App-Version: ' + version);
 });

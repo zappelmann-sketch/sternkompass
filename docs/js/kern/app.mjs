@@ -1,3 +1,5 @@
+import { setupLandscape } from './querformat.mjs';
+import { createMapScales } from '../grafik/skalen.mjs';
 import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
@@ -14,6 +16,8 @@ import { setupUpdates, setupWakeLock } from './plattform.mjs';
 
 const element = (id) => document.getElementById(id);
 const map = element('map');
+let guideMargin = 8;
+const updateScales = createMapScales(element, scheduleRender);
 const canvas = element('sky-image');
 const target = element('target');
 const root = document.documentElement;
@@ -60,6 +64,7 @@ let earthCamera;
 let sensorCamera;
 let rawSensorCamera;
 let followPhase = 'off';
+let waitingAltitude;
 let followFrame = 0;
 let followTime = 0;
 let holdTimeout = 0;
@@ -108,10 +113,14 @@ const cameraFeed = createCameraFeed({
       zoom: cameraZoom, crop, videoWidth: cameraFeed.width, videoHeight: cameraFeed.height, date: new Date() };
     pointing.cancelExposure();
     render();
+    landscape.showPhoto();
   },
 });
 
-function finishRecognition(message = '') {
+function finishRecognition(message = '', result = {}) {
+  if (recognition) {
+    pointing.recordRecognition(result, camera, !!result.count || state.headingKnown, recognition.capturedAt);
+  }
   clearTimeout(recognitionMessageTimer);
   recognitionMessageTimer = undefined;
   recognition?.worker?.terminate();
@@ -139,7 +148,7 @@ function captureSample(kind, next, screenAngle) {
   const samples = recognition[kind];
   if (screenAngle !== recognition.screenAngle ||
       (samples.length && cameraDistance(samples[0].camera, next) > .4)) {
-    finishRecognition('Zu viel Bewegung. Handy auflegen oder Stativ nehmen.');
+    finishRecognition('Zu viel Bewegung. Handy auflegen oder Stativ nehmen.', { motion: true });
     render();
     return;
   }
@@ -156,6 +165,7 @@ function meanReading(samples, end) {
 function solveCapture(job, image) {
   if (recognition !== job) return;
   const end = performance.now();
+  job.capturedAt = new Date();
   const absolute = meanReading(job.absolute, end);
   const relative = meanReading(job.relative, end);
   if (!image || !(absolute || relative)) {
@@ -194,7 +204,6 @@ function solveCapture(job, image) {
       camera = sensorCamera = correctedCamera(latest);
       cameraField = result.field;
       saveCameraField();
-      pointing.recordRecognition({ count: result.matches.length, rms: result.rms, gyroscope: useGyro, drift });
       let summary = result.matches.length + ' Sterne erkannt. Karte ausgerichtet';
       if (drift) {
         summary += ', lag ' + drift.angle.toLocaleString('de', {
@@ -205,7 +214,7 @@ function solveCapture(job, image) {
         summary += (absolute ? ', Kompass lag ' + offset + '° daneben.' : '.') +
           (useGyro ? ' Lage danach: Kreisel.' : ' Kein Kreisel verfügbar. Lage danach: Kompass.');
       }
-      finishRecognition(summary);
+      finishRecognition(summary, { count: result.matches.length, rms: result.rms, gyroscope: useGyro, drift });
       recognitionMessageTimer = setTimeout(() => {
         recognitionMessageTimer = undefined;
         recognitionMessage = '';
@@ -253,6 +262,7 @@ element('recognize').addEventListener('click', () => {
 });
 element('recognition-reset').addEventListener('click', () => resetRecognition());
 function dismissRecognitionNotice(event) {
+  if (event.target.closest('#menu-toggle, #menu-rail')) return;
   if (recognition || recognitionMessageTimer || !recognitionMessage ||
       !event.target.closest('button, input, summary')) return;
   recognitionMessage = '';
@@ -277,13 +287,19 @@ function renderCamera(sky) {
   cameraButton.hidden = !sky || followPhase === 'off';
   text(cameraButton, cameraFeed.pending ? 'Kamera abbrechen' : active ? 'Kamera aus' : 'Kamera');
   cameraButton.setAttribute('aria-pressed', String(active || cameraFeed.pending));
-  element('camera-controls').hidden = !active;
-  element('camera-photo').hidden = photo;
-  element('camera-photo').disabled = cameraFeed.exposing || !!recognition;
+  const controls = element('camera-controls');
+  if (controls.hidden === active) controls.hidden = !active;
+  const shutter = element('camera-photo');
+  const busy = cameraFeed.exposing || !!recognition;
+  if (shutter.hidden !== photo) shutter.hidden = photo;
+  if (shutter.disabled !== busy) shutter.disabled = busy;
   const recognize = element('recognize');
-  recognize.hidden = !active || followPhase !== 'active' || photo;
-  recognize.disabled = cameraFeed.exposing || !pointing.readingAvailable;
-  recognize.setAttribute('aria-pressed', String(!!recognition));
+  const canRecognize = active && followPhase === 'active' && !photo;
+  const disabled = cameraFeed.exposing || !pointing.readingAvailable;
+  if (recognize.hidden === canRecognize) recognize.hidden = !canRecognize;
+  if (recognize.disabled !== disabled) recognize.disabled = disabled;
+  const pressed = String(!!recognition);
+  if (recognize.getAttribute('aria-pressed') !== pressed) recognize.setAttribute('aria-pressed', pressed);
   element('recognition-reset').hidden = !automaticAlignment || !sky;
   element('photo-save').hidden = element('photo-close').hidden = !photo;
   cameraMix.disabled = photo;
@@ -459,7 +475,8 @@ function renderGuide(active, point, vector, covered = false) {
   }
   const centerY = Math.max(top, Math.min(bottom, height / 2));
   const verticalRoom = vertical < 0 ? centerY - top : bottom - centerY;
-  const horizontalScale = (width / 2 - halfWidth - 8) / Math.max(1e-9, Math.abs(horizontal));
+  const leftMargin = horizontal < 0 ? 100 : guideMargin;
+  const horizontalScale = (width / 2 - halfWidth - leftMargin) / Math.max(1e-9, Math.abs(horizontal));
   const verticalScale = vertical === 0 ? Infinity : verticalRoom / Math.abs(vertical);
   const scale = Math.min(horizontalScale, verticalScale);
   let guideX = width / 2 + horizontal * scale;
@@ -467,13 +484,13 @@ function renderGuide(active, point, vector, covered = false) {
   if (pointing.testing && Math.abs(guideX - width / 2) < halfWidth + 19 &&
       Math.abs(guideY - height / 2) < halfHeight + 19) {
     // Keep the bearing arrow but move its box to a free side of the crosshair.
-    guideX = horizontal < 0 ? halfWidth + 8 : width - halfWidth - 8;
+    guideX = width - halfWidth - guideMargin;
   }
   const countdown = element('pointing-countdown');
   if (!countdown.hidden && guideX - halfWidth < countdown.offsetLeft + countdown.offsetWidth + 4 &&
       guideY + halfHeight > height / 2 - countdown.offsetHeight / 2 - 4 &&
       guideY - halfHeight < height / 2 + countdown.offsetHeight / 2 + 4) {
-    guideX = width - halfWidth - 8;
+    guideX = width - halfWidth - guideMargin;
   }
   guide.style.left = guideX + 'px';
   guide.style.top = guideY + 'px';
@@ -484,7 +501,7 @@ function renderGuide(active, point, vector, covered = false) {
 function render() {
   const sky = state.view === 'sky';
   const following = followPhase === 'active';
-  state.headingKnown = !!automaticAlignment || pointing.headingKnown;
+  state.headingKnown = followPhase !== 'waiting' && (!!automaticAlignment || pointing.headingKnown);
   const cameraOn = renderCamera(sky && !moving);
   const basis = frozenSky?.camera ?? camera;
   const other = pointing.target;
@@ -499,6 +516,11 @@ function render() {
     ? automaticAlignment?.matches.map(({ catalogIndex, id }) =>
       id ? skyFrame.planets.find(object => object.id === id) : skyFrame.stars[catalogIndex]).filter(Boolean)
     : undefined;
+  const { azimuth, altitude } = anglesFromVector(basis.forward);
+  const showScales = sky && !moving && !frozenSky && followPhase !== 'off';
+  const gravityOnly = followPhase === 'waiting' && waitingAltitude !== undefined;
+  state.scaleBounds = updateScales(showScales, azimuth, gravityOnly ? waitingAltitude : altitude,
+    state.headingKnown, gravityOnly || (following && !!sensorCamera));
   const chartState = cameraOn || recognizedObjects ? { ...state, cameraFocal, hideSkyObjects: aiming,
     mirrored: frozenSky?.mirrored ?? state.mirrored, photoOverlay: !!frozenSky, recognizedObjects } : state;
   pointing.render(sky && !moving, !!frozenSky);
@@ -540,7 +562,6 @@ function render() {
   element('forget-location').disabled = !sky || moving;
   element('forget-location').hidden = !state.personalSite;
   for (const id of ['center', 'fly', 'back', 'time-now']) element(id).disabled = moving || (!sky && id === 'time-now');
-  const { azimuth, altitude } = anglesFromVector(camera.forward);
   const heading = state.headingKnown ? 'Azimut ' + (Math.round(azimuth) % 360) + '° · ' : '';
   const pointingLabel = automaticAlignment ? 'ausgerichtet durch Sternerkennung'
     : pointing.name ? 'ausgerichtet an ' + pointing.name
@@ -571,7 +592,8 @@ function render() {
     const top = element('map-top');
     const bottom = element('map-notices');
     const radius = 22;
-    showRing = guidePoint.y - radius >= top.offsetTop + top.offsetHeight &&
+    showRing = guidePoint.x - radius >= 96 && guidePoint.x + radius <= width - guideMargin &&
+      guidePoint.y - radius >= top.offsetTop + top.offsetHeight &&
       guidePoint.y + radius <= bottom.offsetTop;
     if (showRing) {
       ring.style.left = guidePoint.x + 'px';
@@ -650,7 +672,7 @@ function followCamera(now) {
 }
 
 pointing = createPointing({
-  element, version: '0.5.0', onChange: render,
+  element, version: element('app-version').textContent, onChange: render,
   isSky: () => !moving && state.view === 'sky' && !frozenSky,
   cameraActive: () => cameraFeed.active && cameraMix.valueAsNumber > 0,
   onCalibration(aim) {
@@ -668,9 +690,21 @@ pointing = createPointing({
 pointing.updateSky(skyFrame);
 
 const sensor = createOrientationSensor({
-  onSample: captureSample,
+  onSample(kind, next, screenAngle) {
+    captureSample(kind, next, screenAngle);
+    if (kind !== 'relative' || followPhase !== 'waiting') return;
+    // Gravity is independent of heading. The map stays under manual control
+    // until the sensor has selected a source.
+    const altitude = anglesFromVector(next.forward).altitude;
+    if (waitingAltitude === altitude) return;
+    waitingAltitude = altitude;
+    if (state.view === 'sky' && !moving && !frozenSky) {
+      state.scaleBounds = updateScales(true, 0, altitude, false, true);
+    }
+  },
   onState(phase, message, source) {
     const wasActive = followPhase === 'active';
+    if (phase !== 'waiting') waitingAltitude = undefined;
     followPhase = phase;
     window.clearTimeout(sensorNoticeTimeout);
     const notice = element('sensor-status');
@@ -1015,6 +1049,7 @@ window.setInterval(tick, 250);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (cameraFeed.active || cameraFeed.pending) cameraFeed.stop();
+    if (followPhase === 'waiting') waitingAltitude = undefined;
     heldPointers.clear();
     holdUntil = 0;
     window.clearTimeout(holdTimeout);
@@ -1026,6 +1061,11 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => cameraFeed.stop('', false));
 applyNight();
+const landscape = setupLandscape(element, margin => {
+  if (guideMargin === margin) return;
+  guideMargin = margin;
+  scheduleRender();
+});
 new ResizeObserver(render).observe(map);
 render();
 setupWakeLock(element('wake'));

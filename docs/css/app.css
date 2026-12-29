@@ -317,3 +317,306 @@ a { color: var(--accent); }
   text-align: center;
   pointer-events: none;
 }
+
+/* The scale marks remain fixed within their own strips. Only the strips move. */
+.map-scale {
+  --scale-glass: rgb(7 11 18 / .73);
+  --scale-ink: rgb(236 241 247 / .88);
+  pointer-events: none;
+  color: var(--scale-ink);
+  font: 600 12px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root[data-night] .map-scale {
+  --scale-glass: rgb(16 0 0 / .8);
+  --scale-ink: var(--ink);
+}
+.scale-window {
+  position: relative;
+  overflow: hidden;
+  border-radius: .4rem;
+  background: var(--scale-glass);
+  contain: strict;
+}
+#compass-strip, #altitude-strip {
+  position: absolute;
+  will-change: transform;
+}
+.scale-tick { position: absolute; background: currentColor; }
+.scale-tick > span { position: absolute; }
+#compass-band {
+  position: relative;
+  align-self: center;
+  width: calc(60% + .78rem);
+  height: 45px;
+}
+#compass-band .scale-window { height: 25px; }
+#compass-strip { left: 50%; width: 600%; height: 100%; }
+#compass-strip .scale-tick {
+  bottom: 1px;
+  width: 1px;
+  height: 5px;
+  transform: translateX(-50%);
+}
+#compass-strip .major { height: 9px; }
+#compass-strip .scale-tick > span {
+  left: 50%;
+  bottom: 11px;
+  transform: translateX(-50%);
+}
+#compass-value, #altitude-value {
+  position: absolute;
+  height: 20px;
+  line-height: 20px;
+  text-align: center;
+  background: var(--scale-glass);
+  border-radius: .3rem;
+  font-size: 13px;
+  contain: layout paint;
+}
+#compass-value {
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 88px;
+}
+#compass-band::after {
+  content: "";
+  position: absolute;
+  top: 17px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-bottom: 7px solid currentColor;
+  border-top: 0;
+}
+#compass-band[data-mode=unknown] .scale-window,
+#compass-band[data-mode=unknown]::after { display: none; }
+#compass-band[data-mode=unknown] { height: 24px; }
+#compass-band[data-mode=unknown] #compass-value { width: 100%; height: 24px; line-height: 24px; }
+#compass-band[data-mode=zenith] .scale-window,
+#compass-band[data-mode=zenith]::after { opacity: .3; }
+#altitude-scale {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: .5rem;
+  height: min(54%, 16rem);
+  width: 48px;
+}
+#altitude-scale .scale-window { height: 100%; }
+#altitude-strip { top: 50%; width: 100%; height: 300%; }
+#altitude-strip .scale-tick {
+  right: 0;
+  width: 5px;
+  height: 1px;
+  transform: translateY(-50%);
+}
+#altitude-strip .major { width: 10px; }
+#altitude-strip .scale-tick > span {
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+}
+#altitude-strip .horizon { height: 3px; width: 13px; color: var(--accent); }
+#altitude-strip .horizon > span { right: 15px; font-weight: 800; }
+#altitude-value {
+  top: 50%;
+  left: 100%;
+  transform: translateY(-50%);
+  width: 38px;
+  border-left: 3px solid currentColor;
+}
+#map:has(#altitude-scale:not([hidden])) #pointing-countdown { left: 6.15rem; }
+
+@media (orientation: landscape) and (max-height: 560px) {
+  html, body, main {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    padding: 0;
+    margin: 0;
+  }
+  main { position: fixed; inset: 0; }
+  main > :not(#map, #landscape-tools) { display: none !important; }
+  #map {
+    --control-inset: 64px;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+  }
+  #map-notices {
+    left: max(.6rem, env(safe-area-inset-left));
+    right: var(--control-inset);
+    bottom: max(.5rem, env(safe-area-inset-bottom));
+    display: flex;
+    flex-flow: row wrap;
+    align-items: flex-end;
+    gap: .25rem;
+  }
+  #map-notices > p {
+    max-width: 100%;
+    padding: .2rem .4rem;
+    margin: 0;
+    font-size: .875rem;
+    line-height: 1.24;
+    overflow-wrap: anywhere;
+  }
+  #map-notices #apply-update { pointer-events: auto; }
+  #map-notices .pointing-buttons { flex-basis: 100%; }
+  #align-panel { margin-right: var(--control-inset); }
+  #landscape-tools {
+    --rail-width: calc(56px + env(safe-area-inset-right, 0px));
+    --glass: rgb(10 17 30 / .94);
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #landscape-tools > * { pointer-events: auto; }
+  #landscape-tools svg {
+    display: block;
+    width: 24px;
+    height: 24px;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    fill: none;
+    pointer-events: none;
+  }
+  #menu-toggle, #camera-shortcuts > button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    padding: 0;
+    background: rgb(13 23 38 / .75);
+    color: var(--ink);
+    border-color: currentColor;
+  }
+  #menu-toggle {
+    position: absolute;
+    right: calc(6px + env(safe-area-inset-right, 0px));
+    top: max(2px, env(safe-area-inset-top, 0px));
+    z-index: 1;
+  }
+  #menu-toggle[aria-expanded=true], #quick-recognize[aria-pressed=true] {
+    color: var(--accent);
+    background: var(--panel);
+  }
+  #menu-toggle[aria-expanded=true] path { d: path("M5 5L19 19M19 5L5 19"); }
+  #camera-shortcuts {
+    position: absolute;
+    right: calc(6px + env(safe-area-inset-right, 0px));
+    top: calc(max(2px, env(safe-area-inset-top, 0px)) + 54px);
+    display: grid;
+    gap: 10px;
+  }
+  #camera-shortcuts:has(+ #menu-rail:not([hidden])) { display: none; }
+  #camera-shortcuts button:disabled { opacity: .58; }
+  #menu-rail, #menu-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    background: var(--glass);
+    border-left: 1px solid var(--panel);
+    scrollbar-width: thin;
+    scrollbar-color: var(--ink) var(--bg);
+    touch-action: pan-y;
+  }
+  #menu-rail {
+    right: 0;
+    width: var(--rail-width);
+    display: flex;
+    flex-direction: column;
+    padding: calc(46px + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) max(2px, env(safe-area-inset-bottom, 0px)) 0;
+    scroll-padding-top: 46px;
+    scrollbar-width: none;
+  }
+  #menu-rail::-webkit-scrollbar { display: none; }
+  #menu-rail > button {
+    flex: 1 0 44px;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    padding: 0;
+    font: 600 11px/1.05 system-ui, sans-serif;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  #menu-rail > button[aria-expanded=true] {
+    box-shadow: inset 3px 0 currentColor;
+    background: var(--panel);
+    color: var(--accent);
+  }
+  #menu-rail button:focus-visible, #menu-panel :focus-visible { outline-offset: -3px; }
+  #menu-panel {
+    right: var(--rail-width);
+    width: min(33.3333vw, 20rem);
+    padding: max(.7rem, env(safe-area-inset-top, 0px)) .7rem max(.7rem, env(safe-area-inset-bottom, 0px));
+    font-size: .93rem;
+    overflow-wrap: anywhere;
+  }
+  #menu-panel section {
+    display: flex;
+    align-items: stretch;
+    flex-flow: column nowrap;
+    gap: .45rem;
+    min-width: 0;
+  }
+  #menu-panel :is(button, input, details, textarea, label, section) { min-width: 0; max-width: 100%; }
+  #menu-panel button { flex-shrink: 0; }
+  #menu-panel p { margin: .25rem 0; }
+  #menu-panel ul { margin: .4rem 0; padding-left: 1.2rem; }
+  #menu-panel li { margin-bottom: .35rem; }
+  #menu-panel #align[data-inactive], #menu-panel #center[data-following],
+  #panel-camera:has(#camera:not([hidden])) #camera-requires-follow { display: none; }
+  #menu-panel :is(#brightness-panel, #camera-controls) label {
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    gap: .2rem;
+  }
+  #menu-panel :is(#brightness, #camera-mix) { width: 100%; margin: 0; touch-action: pan-x; }
+  #menu-panel #camera-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .4rem;
+  }
+  #menu-panel #camera-controls > :is(label, div, #recognize) { grid-column: 1 / -1; }
+  #menu-panel #camera-photo { grid-column: 1 / -1; }
+  #menu-panel :is(#camera-field, #camera-zoom) { flex-wrap: wrap; gap: .35rem; justify-content: space-between; }
+  #menu-panel :is(#camera-field, #camera-zoom) > span { flex-basis: 100%; }
+  #menu-panel :is(#camera-field, #camera-zoom, #jupiter-zoom) button { min-width: 44px; padding-inline: .4rem; }
+  #menu-panel #test-times { margin-block: .4rem; }
+  #menu-panel #test-mode button { padding-inline: .5rem; }
+  #menu-panel #report-text { width: 100%; user-select: text; }
+  #menu-panel footer { margin: 0; }
+
+  :root[data-night] #landscape-tools {
+    --glass: rgb(20 0 0 / .96);
+    accent-color: var(--accent);
+    scrollbar-color: var(--ink) var(--bg);
+  }
+  :root[data-night] :is(#menu-toggle, #camera-shortcuts > button) { background: rgb(27 0 0 / .82); }
+  :root[data-night] #menu-panel::-webkit-scrollbar { background: var(--bg); width: 5px; }
+  :root[data-night] #menu-panel::-webkit-scrollbar-thumb { background: var(--ink); }
+  :root[data-night] #landscape-tools :focus { outline-color: var(--accent); }
+}

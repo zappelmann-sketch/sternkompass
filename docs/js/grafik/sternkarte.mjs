@@ -111,7 +111,7 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
   ctx.font = '12px system-ui';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const occupied = [];
+  const occupied = state.photoOverlay ? [] : state.scaleBounds?.slice() ?? [];
   const visiblePlanets = markerPoints.filter((point) =>
     (point.altitude >= 0 || point.id === 'jupiter') && inside(point, width, height));
   for (const { x, y } of visiblePlanets) {

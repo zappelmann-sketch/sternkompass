@@ -36,7 +36,18 @@ function rotationLine({ stars, gyro, axisAngle, ratio, centerError }) {
     ' · Fehler Bildmitte ' + angleLabel(centerError);
 }
 
-export function recognitionLine(date, { count, rms, motion, drift, gyroscope, azimuth, altitude, rotation }) {
+function captureLine({ relative, absolute, video, tail }) {
+  const seconds = value => Number.isFinite(value) ? decimal(value) + ' s' : '–';
+  const angle = value => Number.isFinite(value) ? degree(value) : '–';
+  const source = values => 'Alter ' + seconds(values.age) + ', ' + values.count + ' neu, max. ' + angle(values.max);
+  const after = tail ? seconds(tail.delay) + ', Drehung ' + angle(tail.angle) +
+    ', Bildmitte ' + angle(tail.center) : '–';
+  return '  Aufnahme: Relativ ' + source(relative) + ' · Absolut ' + source(absolute) +
+    ' · Video ' + video.count + ' Bilder, erstes ' + seconds(video.first) + ', letztes ' + seconds(video.last) +
+    ', verschieden ' + (video.distinct ?? '–') + ' · Nachlauf ' + after;
+}
+
+export function recognitionLine(date, { count, rms, motion, drift, gyroscope, azimuth, altitude, rotation, capture }) {
   const time = date.toTimeString().slice(0, 8);
   const outcome = count ? count + ' Sterne, Rest ' + degree(rms)
     : motion ? 'zu viel Bewegung' : 'keine sicher erkannt';
@@ -46,7 +57,8 @@ export function recognitionLine(date, { count, rms, motion, drift, gyroscope, az
   const offset = drift ? 'Drift ' + degree(drift.angle) + ' in ' + drift.seconds + ' s' : '–';
   const line = [time, outcome, heading + ', ' + Math.round(altitude) + '°', offset,
     gyroscope ? 'Kreisel' : 'Kompass'].join(' · ');
-  return rotation ? line + '\n' + rotationLine(rotation) : line;
+  const diagnostic = capture ? '\n' + captureLine(capture) : '';
+  return line + diagnostic + (rotation ? '\n' + rotationLine(rotation) : '');
 }
 
 export function gyroLine(date, { seconds, gyro, compass, screenAngle, rawUncertain }) {
@@ -60,25 +72,47 @@ export function gyroLine(date, { seconds, gyro, compass, screenAngle, rawUncerta
     'Kompass ' + comparison, 'Bildschirm ' + screenAngle + '°'].join(' · ');
 }
 
-export function createRecognitionHistory(getStore = () => sessionStorage) {
+// Use the original reference of each correction. A mark can temporarily
+// switch the live sensor to the gyroscope over a compass calibration.
+export function referencesLostOnPause(mark, recognition, starSource) {
+  return {
+    mark: !!mark,
+    recognition: !!recognition?.gyroscope,
+    star: starSource === 'relative',
+  };
+}
+
+export function createRecognitionHistory(getStore = () => localStorage) {
   return sessionLines(HISTORY_KEY, recognitionLine, MAX_ATTEMPTS, getStore);
 }
 
-function sessionLines(key, format, limit, getStore = () => sessionStorage) {
+function sessionLines(key, format, limit, getStore = () => localStorage) {
   // Persist only the displayed lines, never the observing site or raw sensor samples.
   let lines = [];
+  let attempt = 0;
   try {
-    const saved = JSON.parse(getStore().getItem(key));
+    const saved = JSON.parse(getStore().getItem(key) ?? globalThis.sessionStorage?.getItem(key) ?? null);
     if (Array.isArray(saved)) lines = saved.filter(line => typeof line === 'string').slice(-limit);
   } catch {
     // The in-memory report is still available when storage is disabled.
   }
+  function persist() {
+    try { getStore().setItem(key, JSON.stringify(lines)); } catch {}
+  }
   return {
     lines,
+    clear() { attempt++; lines.length = 0; persist(); },
     add(entry, date = new Date()) {
       lines.push(format(date, entry));
       if (lines.length > limit) lines.shift();
-      try { getStore().setItem(key, JSON.stringify(lines)); } catch {}
+      persist();
+      // A late sample belongs only to the last attempt, never to the next one.
+      const generation = ++attempt;
+      return () => {
+        if (attempt !== generation) return;
+        lines[lines.length - 1] = format(date, entry);
+        persist();
+      };
     },
   };
 }
@@ -122,7 +156,7 @@ function keyOf(object) {
   return object.id ?? 'hip-' + object.hip;
 }
 
-export function createPointing({ element, version, onChange, onCalibration, isSky, cameraActive }) {
+export function createPointing({ element, version, journal, onChange, onCalibration, isSky, cameraActive }) {
   const map = element('map');
   const alignButton = element('align');
   const panel = element('align-panel');
@@ -139,10 +173,11 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   const copy = element('copy-report');
   const fallback = element('report-text');
   const samples = [];
-  const sessions = [];
+  const sessions = journal.sessions;
   const history = createRecognitionHistory();
   const gyroTests = sessionLines('sternkompass.gyroTests', gyroLine, Infinity);
-  const hasReport = () => sessions.length || history.lines.length || gyroTests.lines.length;
+  const hasReport = () => journal.events.length || journal.photos.length || sessions.length ||
+    history.lines.length || gyroTests.lines.length;
   let skyFrame;
   let source;
   let alignment;
@@ -495,6 +530,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       measurements: [],
     };
     sessions.push(alignment);
+    journal.saveSessions();
     activeTest = false;
     secondKey = undefined;
     closePanel();
@@ -556,6 +592,8 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
         ? 'Das sieht nach ' + residual.otherName + ' aus. Gesucht ist ' + star.name + ': Folge dem Pfeil bis zum Ring.'
         : 'Weit neben ' + star.name + '. Folge dem Pfeil bis zum Ring und miss noch einmal.');
     }
+    if (!sessions.includes(alignment)) sessions.push(alignment);
+    journal.saveSessions();
     element('second-result').textContent = resultText;
     onChange();
   }
@@ -564,9 +602,13 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     if (activeTest && secondKey && !open && isSky()) startCountdown('second', measureReading);
   });
 
+  function currentReport() {
+    return journal.append(formatPointingReport(version, new Date().toISOString(), sessions, history.lines, gyroTests.lines));
+  }
+
   copy.addEventListener('click', async () => {
     if (!hasReport()) return;
-    const report = formatPointingReport(version, new Date().toISOString(), sessions, history.lines, gyroTests.lines);
+    const report = currentReport();
     try {
       await navigator.clipboard.writeText(report);
       fallback.hidden = true;
@@ -582,7 +624,16 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
   });
 
   return {
-    record, updateSky, render, setSource, corrected,
+    record, updateSky, render, setSource, corrected, currentReport,
+    clearReport() {
+      journal.clear();
+      history.clear();
+      gyroTests.clear();
+      if (alignment) alignment.measurements.length = 0;
+      fallback.value = '';
+      fallback.hidden = true;
+      onChange();
+    },
     resetAlignment: reset,
     recordGyroTest(result) {
       gyroTests.add(result);
@@ -591,10 +642,18 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       return gyroTests.lines.at(-1);
     },
     recordRecognition(recognition, basis, headingKnown, capturedAt) {
-      if (recognition.count) sessions.push({ recognition });
+      if (recognition.count) {
+        const { count, rms, gyroscope, drift } = recognition;
+        sessions.push({ recognition: { count, rms, gyroscope, drift } });
+        journal.saveSessions();
+      }
       const { azimuth, altitude } = anglesFromVector(basis.forward);
-      history.add({ ...recognition, altitude, azimuth: headingKnown ? azimuth : undefined,
+      const refresh = history.add({ ...recognition, altitude, azimuth: headingKnown ? azimuth : undefined,
         gyroscope: recognition.gyroscope ?? (source === 'relative') }, capturedAt);
+      return () => {
+        refresh();
+        if (!fallback.hidden) fallback.value = currentReport();
+      };
     },
     get readingAvailable() { return samples.length > 0; },
     cancelExposure() {
@@ -611,6 +670,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
       return near && !revealSecond;
     },
     get name() { return alignment?.name; },
+    get alignmentSource() { return alignment?.source; },
     get headingKnown() { return source !== 'relative' || !!alignment; },
     get target() { return activeTest && !open ? candidates.find((star) => keyOf(star) === secondKey) : undefined; },
     get testing() { return activeTest && !open; },
@@ -618,7 +678,7 @@ export function createPointing({ element, version, onChange, onCalibration, isSk
     get aligning() { return open; },
     setHint(visible) {
       hint = visible;
-      if (visible && alignment) alignment.hint = true;
+      if (visible && alignment && !alignment.hint) { alignment.hint = true; journal.saveSessions(); }
     },
   };
 }

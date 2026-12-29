@@ -373,7 +373,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
     lightCapture = undefined;
   }
 
-  function captureLight(onComplete) {
+  function captureLight(onComplete, onFrame) {
     if (!live || photo || exposure || lightCapture) return false;
     const scale = Math.min(1, 1920 / Math.max(width, height));
     const canvas = document.createElement('canvas');
@@ -381,7 +381,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
     const capture = {
       canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }),
       sum: new Float32Array(canvas.width * canvas.height), count: 0,
-      sourceWidth: width, sourceHeight: height, last: -Infinity, onComplete,
+      sourceWidth: width, sourceHeight: height, last: -Infinity, onComplete, onFrame,
     };
     lightCapture = capture;
     capture.timer = setTimeout(() => {
@@ -393,7 +393,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
     return true;
   }
 
-  function addLightFrame(now) {
+  function addLightFrame(now, metadata) {
     const capture = lightCapture;
     if (!capture || now - capture.last < 100) return;
     if (width !== capture.sourceWidth || height !== capture.sourceHeight) {
@@ -409,9 +409,10 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
       sum[i] += .299 * data[p] + .587 * data[p + 1] + .114 * data[p + 2];
     }
     capture.count++;
+    capture.onFrame?.(now, metadata);
   }
 
-  function pump(attempt, frame) {
+  function pump(attempt, frame, metadata) {
     if (attempt !== revision || !stream) return;
     frameId = undefined;
     if (!photo && video.readyState >= 2 && video.videoWidth && video.videoHeight && frame !== lastFrame) {
@@ -425,7 +426,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
         lastPaint = now;
       }
       addExposureFrame();
-      addLightFrame(now);
+      addLightFrame(now, metadata);
       if (!live || changed) {
         pending = false;
         live = true;
@@ -438,7 +439,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
 
   function queue(attempt) {
     if (video.requestVideoFrameCallback) {
-      frameId = video.requestVideoFrameCallback((_, frame) => pump(attempt, frame.presentedFrames));
+      frameId = video.requestVideoFrameCallback((_, frame) => pump(attempt, frame.presentedFrames, frame));
     } else {
       frameId = requestAnimationFrame(() => pump(attempt,
         video.getVideoPlaybackQuality?.().totalVideoFrames || video.currentTime));
@@ -516,6 +517,12 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
 
   return {
     start, stop, setPalette, setView, takePhoto, noteMapFrame, captureLight, cancelLightCapture,
+    // Redraw the uploaded frame before the browser discards the WebGL buffer.
+    copyPreview(context, width, height) {
+      if (!live) return;
+      draw(photo ?? video, false);
+      context.drawImage(surface.hidden ? fallback : surface, 0, 0, width, height);
+    },
     closePhoto() {
       photo = undefined;
       lastFrame = -1;

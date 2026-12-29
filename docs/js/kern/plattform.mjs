@@ -1,5 +1,4 @@
-export function setupWakeLock(button) {
-  let requested = false;
+export function setupWakeLock(button, requested = false, onChange = () => {}) {
   let pending = false;
   let lock;
   button.disabled = !navigator.wakeLock;
@@ -45,10 +44,12 @@ export function setupWakeLock(button) {
 
   button.addEventListener('click', () => {
     requested = !requested;
+    onChange(requested);
     show();
     void synchronize();
   });
   document.addEventListener('visibilitychange', synchronize);
+  if (requested) void synchronize();
 }
 
 export async function setupUpdates(notice, button, onReady, onPending) {

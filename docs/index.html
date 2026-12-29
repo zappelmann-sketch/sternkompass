@@ -50,6 +50,13 @@
       <button id="target-venus" class="planet-target" type="button" aria-label="Venus auswählen" aria-pressed="false" hidden>●</button>
       <button id="target-mars" class="planet-target" type="button" aria-label="Mars auswählen" aria-pressed="false" hidden>●</button>
       <button id="target-saturn" class="planet-target" type="button" aria-label="Saturn auswählen" aria-pressed="false" hidden>●</button>
+      <button id="snapshot" type="button" aria-label="Kartenfoto in einer Sekunde speichern" hidden>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M2 7h5l2-3h6l2 3h5v14H2z"/><circle cx="12" cy="13" r="4"/>
+        </svg>
+        <span id="snapshot-count" aria-hidden="true">0</span>
+      </button>
+      <span id="snapshot-hint" role="status" hidden></span>
       <div id="map-top">
         <p id="direction"></p>
         <div id="compass-band" class="map-scale" hidden>
@@ -205,6 +212,15 @@
           <p>Vorschlag: <span id="second-star-name"></span></p>
           <p id="second-result" hidden></p>
         </div>
+        <button type="button" id="show-snapshot" aria-pressed="false">Fotoknopf anzeigen</button>
+        <button type="button" id="save-report" disabled>Testdaten speichern</button>
+        <span id="archive-summary" role="status">Fotos werden geladen …</span>
+        <button type="button" id="clear-report">Bericht leeren</button>
+        <div id="clear-question" hidden>
+          Alle Fotos und den gesamten Bericht auf diesem Gerät löschen?
+          <button type="button" id="clear-yes">Ja, leeren</button>
+          <button type="button" id="clear-no">Abbrechen</button>
+        </div>
         <button id="copy-report" type="button" hidden>Testbericht kopieren</button>
         <textarea id="report-text" aria-label="Testbericht zum Kopieren" rows="8" readonly hidden></textarea>
       </details>
@@ -227,7 +243,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.4</span></footer>
+    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.5</span></footer>
   </main>
 </body>
 </html>

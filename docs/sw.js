@@ -1,4 +1,4 @@
-const CACHE = 'sternkompass-0.5.4';
+const CACHE = 'sternkompass-0.5.5';
 const scope = new URL(self.registration.scope);
 const index = new URL('index.html', scope).href;
 const assets = new Set([
@@ -6,8 +6,9 @@ const assets = new Set([
   'js/himmel/skalen.mjs', 'js/grafik/skalen.mjs',
   'js/kern/app.mjs', 'js/kern/querformat.mjs', 'js/kern/plattform.mjs', 'js/himmel/jupiter.mjs',
   'js/grafik/himmel.mjs', 'js/grafik/globus.mjs', 'js/grafik/sternkarte.mjs',
-  'js/himmel/lage.mjs', 'js/himmel/gradnetz.mjs', 'js/himmel/kreiseltest.mjs', 'js/himmel/sterne.mjs', 'js/himmel/planeten.mjs',
-  'js/sensoren/ausrichtung.mjs', 'js/himmel/ausrichten.mjs', 'js/kern/peilung.mjs',
+  'js/himmel/lage.mjs', 'js/himmel/aufnahme.mjs', 'js/himmel/gradnetz.mjs', 'js/himmel/kreiseltest.mjs', 'js/himmel/sterne.mjs', 'js/himmel/planeten.mjs',
+  'js/sensoren/ausrichtung.mjs', 'js/himmel/ausrichten.mjs', 'js/kern/peilung.mjs', 'js/kern/testbericht.mjs',
+  'js/kern/fotoarchiv.mjs', 'js/kern/zip.mjs',
   'js/sensoren/kamera.mjs', 'js/himmel/kamera.mjs',
   'js/himmel/erkennung.mjs', 'js/himmel/erkennung-worker.mjs',
   'daten/hyg-v41/katalog.mjs', 'daten/hyg-v41/LIZENZ.md',

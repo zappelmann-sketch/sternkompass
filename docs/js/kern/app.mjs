@@ -3,12 +3,13 @@ import { createMapScales } from '../grafik/skalen.mjs';
 import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
 import { markAlignment, markDirection } from '../himmel/gradnetz.mjs';
+import { createCaptureMonitor } from '../himmel/aufnahme.mjs';
 import { createGyroTest } from '../himmel/kreiseltest.mjs';
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
 import { createCameraFeed } from '../sensoren/kamera.mjs';
 import { cameraCrop, cameraFocalLength, DEFAULT_CAMERA_FIELD, projectCamera } from '../himmel/kamera.mjs';
 import { angleBetween, recognitionDrift, recognitionMotion, transferAlignment } from '../himmel/ausrichten.mjs';
-import { createPointing } from './peilung.mjs';
+import { createPointing, referencesLostOnPause } from './peilung.mjs';
 import { starsAt } from '../himmel/sterne.mjs';
 import { nextJupiterRise, planetsAt } from '../himmel/planeten.mjs';
 import { paint } from '../grafik/himmel.mjs';
@@ -16,8 +17,24 @@ import { paintStarChart } from '../grafik/sternkarte.mjs';
 import { createGlobeRenderer } from '../grafik/globus.mjs';
 import { setupUpdates, setupWakeLock } from './plattform.mjs';
 
+import { createJournal, fileNames, viewLabel } from './testbericht.mjs';
+import { openPhotoArchive } from './fotoarchiv.mjs';
+import { checksum, storedZip } from './zip.mjs';
+
 const element = (id) => document.getElementById(id);
 const map = element('map');
+const journal = createJournal();
+const preferences = 'sternkompass.preferences';
+let prefs = {};
+try { prefs = JSON.parse(localStorage.getItem(preferences)) || {}; } catch {}
+function remember(values) {
+  Object.assign(prefs, values);
+  try { localStorage.setItem(preferences, JSON.stringify(prefs)); } catch {}
+}
+function logEvent(message) {
+  journal.event(message);
+}
+logEvent((performance.getEntriesByType('navigation')[0]?.type === 'reload' ? 'Neu geladen' : 'Seitenstart') + ' · Version ' + element('app-version').textContent);
 let guideMargin = 8;
 const updateScales = createMapScales(element, scheduleRender);
 const canvas = element('sky-image');
@@ -87,6 +104,7 @@ let lastTap = -Infinity;
 let hintShown = state.night;
 let frozenSky;
 let cameraZoom = 1;
+const monitor = createCaptureMonitor();
 let recognition;
 let automaticAlignment;
 let temporaryAlignment;
@@ -105,9 +123,15 @@ try {
 }
 const cameraButton = element('camera');
 const cameraMix = element('camera-mix');
+let cameraLogged = false;
 const cameraFeed = createCameraFeed({
   surface: element('camera-image'), fallback: element('camera-fallback'),
   onChange() {
+    if (!cameraFeed.active && !cameraFeed.pending && cameraFeed.message) logEvent('Kamera: ' + cameraFeed.message);
+    if (cameraFeed.active !== cameraLogged) {
+      cameraLogged = cameraFeed.active;
+      logEvent(cameraLogged ? 'Kamera an' : 'Kamera aus');
+    }
     if (!cameraFeed.frozen) frozenSky = undefined;
     if (!cameraFeed.active && recognition) finishRecognition();
     render();
@@ -125,7 +149,11 @@ const cameraFeed = createCameraFeed({
 
 function finishRecognition(message = '', result = {}) {
   if (recognition) {
-    pointing.recordRecognition(result, camera, !!result.count || state.headingKnown, recognition.capturedAt);
+    // A cancelled or moving exposure may end before solveCapture has a mean pose.
+    result.capture = recognition.diagnostics ?? monitor.end(performance.now());
+    const refresh = pointing.recordRecognition(result, camera, !!result.count || state.headingKnown, recognition.capturedAt);
+    monitor.onRecorded(refresh);
+    logEvent('Erkennen: ' + (result.count ? result.count + ' Sterne erkannt' : result.motion ? 'zu viel Bewegung' : message ? 'keine sicher erkannt' : 'abgebrochen'));
   }
   clearTimeout(recognitionMessageTimer);
   recognitionMessageTimer = undefined;
@@ -148,7 +176,9 @@ function forgetGyroReference() {
 
 function resetRecognition(message = '') {
   clearMark();
+  if (automaticAlignment) logEvent('Sternerkennung zurückgesetzt');
   automaticAlignment = undefined;
+  remember({ aligned: false });
   finishRecognition(message);
   sensor.useCompass();
   if (rawSensorCamera) sensorCamera = correctedCamera(rawSensorCamera);
@@ -181,6 +211,7 @@ function solveCapture(job, image) {
   job.capturedAt = new Date();
   const absolute = meanReading(job.absolute, end);
   const relative = meanReading(job.relative, end);
+  job.diagnostics = monitor.end(end, relative);
   if (!image || !(absolute || relative)) {
     finishRecognition(NO_RECOGNITION);
     render();
@@ -214,6 +245,8 @@ function solveCapture(job, image) {
         reference, solved: result.camera, gyroscope: useGyro, capturedAt: end,
         matches: result.matches.map(({ object }) => ({ catalogIndex: object.catalogIndex, id: object.id })),
       };
+      remember({ aligned: 'recognition' });
+      logEvent('Lagequelle: Sternerkennung mit ' + (useGyro ? 'Kreisel' : 'Kompass'));
       if (useGyro) sensor.useGyroscope();
       else sensor.useCompass();
       const latest = sensor.reading(useGyro ? 'relative' : 'absolute') ?? reference;
@@ -268,18 +301,25 @@ element('recognize').addEventListener('click', () => {
       ...skyFrame.planets.map(object => ({ ...object, key: object.id, kind: 'planet', magnitude: -1 })),
     ].filter(object => object.altitude > 0),
   };
-  if (!cameraFeed.captureLight(image => solveCapture(job, image))) return;
+  if (!cameraFeed.captureLight(image => solveCapture(job, image), monitor.frame)) return;
+  const start = performance.now();
   recognition = job;
+  logEvent('Erkennen gestartet');
   for (const kind of ['absolute', 'relative']) {
     const reading = sensor.reading(kind);
     if (reading) captureSample(kind, reading, job.screenAngle);
   }
+  monitor.begin(start, {
+    relative: job.relative[0]?.camera,
+    absolute: job.absolute[0]?.camera,
+  });
   recognitionMessage = 'Sterne werden gesucht. Handy ruhig halten.';
   render();
 });
 element('recognition-reset').addEventListener('click', () => resetRecognition());
 function dismissRecognitionNotice(event) {
   if (event.target.closest('#menu-toggle, #menu-rail')) return;
+  if (event.target.closest('#snapshot')) return;
   if (recognition || recognitionMessageTimer || !recognitionMessage ||
       !event.target.closest('button, input, summary')) return;
   recognitionMessage = '';
@@ -347,18 +387,24 @@ function renderCamera(sky) {
 
 cameraButton.addEventListener('click', () => {
   if (cameraFeed.pending || cameraFeed.active) {
+    remember({ camera: false });
     cameraFeed.stop();
   } else if (followPhase !== 'off' && state.view === 'sky' && !moving) {
-    cameraMix.value = 50;
+    remember({ camera: true });
+    cameraZoom = prefs.zoom ?? 1;
     cameraFeed.setPalette(state.night, state.light);
     void cameraFeed.start();
   }
 });
-cameraMix.addEventListener('input', render);
+cameraMix.addEventListener('input', () => {
+  remember({ mix: cameraMix.valueAsNumber });
+  render();
+});
 function setCameraZoom(value) {
   const zoom = Math.max(1, Math.min(8, value));
   if (!cameraFeed.active || frozenSky || recognition || zoom === cameraZoom) return;
   cameraZoom = zoom;
+  remember({ zoom });
   scheduleRender();
 }
 element('camera-zoom-out').addEventListener('click', () => setCameraZoom(cameraZoom / 2));
@@ -692,11 +738,13 @@ function followCamera(now) {
 }
 
 pointing = createPointing({
-  element, version: element('app-version').textContent, onChange: render,
+  element, version: element('app-version').textContent, journal, onChange: render,
   isSky: () => !moving && state.view === 'sky' && !frozenSky,
   cameraActive: () => cameraFeed.active && cameraMix.valueAsNumber > 0,
   onCalibration(aim) {
+    remember({ aligned: aim ? 'star' : false });
     if (aim) {
+      logEvent('Am Stern ausgerichtet · ' + sensorLabel(followSource));
       clearMark();
       automaticAlignment = undefined;
       finishRecognition();
@@ -720,12 +768,15 @@ let markMessage = '';
 
 gridButton.addEventListener('click', () => {
   state.grid = !state.grid;
+  remember({ grid: state.grid });
   gridButton.setAttribute('aria-pressed', String(state.grid));
   render();
 });
 
 function clearMark(message = '') {
   if (!state.mark && !markSamples) return;
+  if (state.mark) logEvent('Marke entfernt · ' + viewLabel(snapshotData()));
+  remember({ marked: false });
   clearTimeout(markTimer);
   markSamples = state.mark = undefined;
   markMessage = message;
@@ -759,6 +810,8 @@ function finishMark() {
     state.mark = alignment.solved.forward;
     sensor.useGyroscope();
   }
+  remember({ marked: true });
+  logEvent('Marke gesetzt · ' + viewLabel(snapshotData()) + ' · Lagequelle: Kreisel');
   render();
 }
 
@@ -830,6 +883,7 @@ function showGyroReady() {
 
 function stopGyroTest(message) {
   clearTimeout(gyroTimer);
+  if (gyroTest) logEvent('Kreiseltest ' + (message.includes('abgebrochen') ? 'abgebrochen' : 'beendet'));
   gyroTest = undefined;
   text(gyroButton, 'Kreiseltest starten');
   showGyroReady();
@@ -873,6 +927,7 @@ gyroButton.addEventListener('click', () => {
     if (followPhase !== 'active' || !camera) return showGyroReady();
     gyroScreen = sensor.screenAngle;
     const absolute = sensor.reading('absolute');
+    logEvent('Kreiseltest gestartet');
     gyroTest = createGyroTest({ camera, alpha: sensor.relativeAlpha, beta: relativeBeta },
       absolute && { camera: absolute }, performance.now());
   }
@@ -881,6 +936,7 @@ gyroButton.addEventListener('click', () => {
 
 const sensor = createOrientationSensor({
   onSample(kind, next, screenAngle, alpha) {
+    monitor.sample(kind, next, performance.now());
     if (gyroTest) {
       if (screenAngle !== gyroScreen) cancelGyroTest();
       else if (gyroTest.sample(kind, { camera: next, alpha }, performance.now())) waitForRest();
@@ -903,15 +959,20 @@ const sensor = createOrientationSensor({
   onState(phase, message, source) {
     const wasActive = followPhase === 'active';
     if (phase !== 'waiting') waitingAltitude = undefined;
+    if (phase !== followPhase) logEvent('Zeigemodus ' + ({ requesting: 'angefragt', waiting: 'wartet', active: 'aktiv', off: 'aus' })[phase]);
+    if (source !== followSource) logEvent('Lagequelle: ' + sensorLabel(source));
     followPhase = phase;
     followSource = source;
+    if (phase === 'waiting' && prefs.camera) queueMicrotask(resumeTools);
     if (phase === 'waiting') window.addEventListener('deviceorientation', recordBeta);
     if (phase === 'off') {
       window.removeEventListener('deviceorientation', recordBeta);
       relativeBeta = undefined;
       clearMark('Marke entfernt: Zeigemodus aus.');
+      remember({ aligned: false });
+      monitor.invalidate();
+      cancelGyroTest();
     }
-    if (phase === 'off') cancelGyroTest();
     if (!gyroTest) showGyroReady();
     window.clearTimeout(sensorNoticeTimeout);
     const notice = element('sensor-status');
@@ -922,6 +983,8 @@ const sensor = createOrientationSensor({
       forgetGyroReference();
       automaticAlignment = undefined;
       finishRecognition();
+      if (cameraLogged) logEvent('Kamera aus');
+      cameraLogged = false;
       cameraFeed.stop('', false);
       frozenSky = undefined;
       if (wasActive && state.view === 'sky') camera = levelCamera(camera);
@@ -946,15 +1009,15 @@ const sensor = createOrientationSensor({
   },
   onFreshness(fresh) {
     if (!fresh) {
+      discardReference();
+      monitor.invalidate();
       relativeBeta = undefined;
       cancelGyroTest();
-      clearMark('Marke entfernt: Sensor neu gestartet.');
     }
     showGyroReady();
     const notice = element('sensor-status');
     if (!fresh) {
       forgetGyroReference();
-      if (automaticAlignment?.gyroscope) resetRecognition('Bitte neu erkennen.');
       pointing.invalidateReadings();
       stopFollowingFrames();
       sensorCamera = rawSensorCamera = undefined;
@@ -973,6 +1036,7 @@ const sensor = createOrientationSensor({
   },
 });
 followButton.addEventListener('click', () => {
+  remember({ follow: followPhase === 'off', camera: false });
   if (followPhase === 'off') void sensor.start();
   else sensor.stop();
 });
@@ -985,6 +1049,8 @@ function fly(toJupiter) {
   const start = camera;
   if (toJupiter) {
     finishRecognition();
+    if (cameraLogged) logEvent('Kamera aus');
+    cameraLogged = false;
     cameraFeed.stop('', false);
     frozenSky = undefined;
     earthCamera = start;
@@ -992,6 +1058,7 @@ function fly(toJupiter) {
   }
   const end = toJupiter ? cameraFromAngles(system.azimuth, system.altitude) : earthCamera;
   const duration = reducedMotion.matches ? 0 : 780;
+  if (toJupiter) remember({ camera: false });
   state.view = toJupiter ? 'jupiter' : 'sky';
   moving = true;
   lastTap = -Infinity;
@@ -1023,6 +1090,7 @@ function hideSensorNotice() {
 }
 
 map.addEventListener('pointerdown', (event) => {
+  if (event.target.closest('#snapshot')) return;
   if (followPhase === 'off') hideSensorNotice();
   if (cameraFeed.active && !frozenSky && event.pointerType === 'touch' &&
       !event.target.closest('#map-top, #map-notices')) {
@@ -1261,21 +1329,323 @@ element('forget-location').addEventListener('click', () => {
   else render();
 });
 
+
+// Export the two displayed layers, with their current projection and opacity.
+function sensorLabel(source) {
+  if (source === 'relative') return 'Kreisel';
+  return source === 'absolute' ? 'Kompass' : 'aus';
+}
+
+function snapshotData() {
+  const basis = frozenSky?.camera ?? camera;
+  const { azimuth, altitude } = anglesFromVector(basis.forward);
+  const roll = Math.atan2(basis.right.z, basis.up.z) * 180 / Math.PI;
+  let source = followPhase === 'active' ? sensorLabel(followSource) : 'manuell';
+  if (automaticAlignment) source = 'Sternerkennung';
+  if (state.mark) source = 'Marke';
+  return { azimuth: state.headingKnown && followPhase !== 'waiting' ? azimuth : undefined, altitude, roll, source,
+    field: cameraFeed.active ? frozenSky?.field ?? cameraField : state.view === 'sky' ? 72 : undefined,
+    zoom: cameraFeed.active ? cameraZoom : state.zoom,
+    mix: !cameraFeed.active ? 0 : frozenSky ? 50 : cameraMix.valueAsNumber,
+    screen: sensor.screenAngle, distance: state.mark && angleBetween(state.mark, basis.forward),
+    ...monitor.ages(performance.now()) };
+}
+
+function composeSnapshot(date, shot) {
+  const image = document.createElement('canvas');
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const scale = canvas.width / width;
+  const labels = ['Sternkompass ' + element('app-version').textContent + ' · ' + date.toLocaleString('de-DE'),
+    viewLabel(shot) + ' · ' + shot.source,
+    ...['compass-value', 'altitude-value', 'direction', 'mark-status', 'camera-status', 'sensor-status',
+      'pointing-status', 'status'].map(element).filter(node => node?.getClientRects().length)
+      .map(node => node.textContent.trim()).filter(Boolean)];
+  image.width = canvas.width;
+  const ctx = image.getContext('2d', { alpha: false });
+  const lines = [];
+  ctx.font = '14px system-ui';
+  let line = '';
+  for (const word of labels.join(' · ').split(/\s+/)) {
+    if (line && ctx.measureText(line + ' ' + word).width > width - 18) {
+      lines.push(line);
+      line = '';
+    }
+    line += (line ? ' ' : '') + word;
+  }
+  lines.push(line);
+  image.height = canvas.height + Math.ceil((lines.length * 19 + 10) * scale);
+  ctx.fillStyle = state.night ? '#100000' : '#090d18';
+  ctx.fillRect(0, 0, image.width, image.height);
+  if (cameraFeed.active && shot.mix) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, shot.mix / 50);
+    if (frozenSky?.mirrored ?? state.mirrored) {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    cameraFeed.copyPreview(ctx, canvas.width, canvas.height);
+    ctx.restore();
+  }
+  ctx.globalAlpha = Number(canvas.style.opacity || 1);
+  ctx.drawImage(canvas, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = ctx.fillStyle = getComputedStyle(shutter).color;
+  ctx.lineWidth = 1.5;
+  const box = canvas.getBoundingClientRect();
+  for (const node of [...markerButtons.values(), element('second-ring'), element('crosshair')]) {
+    if (!node || node.hidden) continue;
+    const rect = node.getBoundingClientRect();
+    const x = rect.left - box.left + rect.width / 2, y = rect.top - box.top + rect.height / 2;
+    ctx.beginPath();
+    if (node.id === 'crosshair') {
+      ctx.moveTo(x - 14, y); ctx.lineTo(x + 14, y);
+      ctx.moveTo(x, y - 14); ctx.lineTo(x, y + 14);
+    } else if (node.id === 'second-ring' || node.getAttribute('aria-pressed') === 'true') {
+      ctx.arc(x, y, rect.width / 2, 0, 2 * Math.PI);
+    }
+    ctx.stroke();
+    if (node.matches('button')) {
+      ctx.font = getComputedStyle(node).font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = getComputedStyle(node).color;
+      ctx.fillText(node.textContent.trim(), x, y);
+    }
+  }
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = getComputedStyle(shutter).color;
+  ctx.font = '14px system-ui';
+  lines.forEach((content, index) => ctx.fillText(content, 9, height + 18 + index * 19, width - 18));
+  return image;
+}
+
+function download(blob, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+const shutter = element('snapshot');
+const shutterSetting = element('show-snapshot');
+const snapshotHint = element('snapshot-hint');
+const countBadge = element('snapshot-count');
+const archiveSummary = element('archive-summary');
+const saveData = element('save-report');
+const clearQuestion = element('clear-question');
+let album;
+let noticeTimer;
+function cameraNotice(message, duration = 4000) {
+  clearTimeout(noticeTimer);
+  snapshotHint.textContent = message;
+  snapshotHint.hidden = false;
+  noticeTimer = setTimeout(() => { snapshotHint.hidden = true; }, duration);
+}
+
+function showShutter(enabled) {
+  shutterSetting.setAttribute('aria-pressed', String(enabled));
+  shutter.hidden = !enabled;
+}
+
+function busyArchive(busy) {
+  for (const button of [shutter, saveData, element('clear-report'), element('clear-yes')]) {
+    button.disabled = busy;
+  }
+}
+
+function showPhotos(entries) {
+  journal.setPhotos(entries.map(entry => entry.line));
+  const size = entries.reduce((sum, entry) => sum + entry.size, 0);
+  const count = entries.length;
+  const label = count === 1 ? '1 Foto' : count + ' Fotos';
+  const mb = (size / 1e6).toLocaleString('de-DE', { maximumFractionDigits: size >= 1e6 ? 1 : 2 });
+  text(countBadge, String(count));
+  shutter.setAttribute('aria-label', 'Kartenfoto in einer Sekunde speichern · ' + label);
+  text(archiveSummary, label + ', etwa ' + mb + ' MB');
+}
+
+async function restorePhotos() {
+  busyArchive(true);
+  try {
+    album = await openPhotoArchive();
+    showPhotos(await album.list());
+    busyArchive(false);
+  } catch {
+    text(archiveSummary, 'Fotospeicher nicht verfügbar. Bitte Seite neu laden.');
+    if (prefs.shutter) cameraNotice('Foto nicht gespeichert: Fotospeicher nicht verfügbar.', 8000);
+  }
+}
+
+shutterSetting.addEventListener('click', () => {
+  showShutter(shutter.hidden);
+  remember({ shutter: !shutter.hidden });
+});
+for (const type of ['pointerdown', 'pointerup', 'dblclick']) {
+  shutter.addEventListener(type, event => event.stopPropagation());
+}
+shutter.addEventListener('click', event => {
+  event.stopPropagation();
+  if (shutter.disabled || document.hidden) return;
+  busyArchive(true);
+  cameraNotice('Foto in 1 s …', 1000);
+  setTimeout(async () => {
+    try {
+      if (document.hidden) return;
+      const date = new Date();
+      const shot = snapshotData();
+      const image = composeSnapshot(date, shot);
+      const blob = await new Promise(resolve => image.toBlob(resolve, 'image/jpeg', .9));
+      if (!blob) throw Error();
+      const entries = await album.add(date, shot, blob);
+      showPhotos(entries);
+      cameraNotice('Foto ' + entries.length + ' gespeichert · ' + date.toTimeString().slice(0, 8), 3000);
+    } catch (error) {
+      const reason = error?.name === 'QuotaExceededError' ? 'Speicher voll.' : 'Bitte Speicher prüfen und erneut versuchen.';
+      cameraNotice('Foto nicht gespeichert. ' + reason, 8000);
+    } finally {
+      busyArchive(false);
+    }
+  }, 1000);
+});
+
+saveData.addEventListener('click', async () => {
+  busyArchive(true);
+  try {
+    const files = await album.files();
+    showPhotos(files);
+    const names = fileNames(new Date());
+    const blob = new Blob([pointing.currentReport()], { type: 'text/plain;charset=utf-8' });
+    const report = { name: names.report, blob, crc: await checksum(blob) };
+    download(storedZip([report, ...files]), names.archive);
+  } catch (error) {
+    text(archiveSummary, error instanceof RangeError ? 'ZIP zu groß. Grenze: 4 GB.' :
+      'Export fehlgeschlagen. Die Daten bleiben gespeichert.');
+  } finally {
+    busyArchive(false);
+  }
+});
+
+element('clear-report').addEventListener('click', () => {
+  clearQuestion.hidden = false;
+  element('clear-no').focus();
+});
+element('clear-no').addEventListener('click', () => {
+  clearQuestion.hidden = true;
+  element('clear-report').focus({ preventScroll: true });
+});
+element('clear-yes').addEventListener('click', async () => {
+  busyArchive(true);
+  try {
+    await album.clear();
+    pointing.clearReport();
+    showPhotos([]);
+    clearQuestion.hidden = true;
+    cameraNotice('Bericht und Fotos geleert.');
+  } catch {
+    text(archiveSummary, 'Leeren fehlgeschlagen. Bitte erneut versuchen.');
+  } finally {
+    busyArchive(false);
+    element('clear-report').focus({ preventScroll: true });
+  }
+});
+void restorePhotos();
+
+// Persist intentions separately from hardware state. Stopping tracks on pagehide
+// is mandatory, but does not mean the user switched off the camera.
+const testMode = element('test-mode');
+testMode.open = !!prefs.test;
+testMode.addEventListener('toggle', () => remember({ test: testMode.open }));
+showShutter(!!prefs.shutter);
+if (prefs.grid) {
+  state.grid = true;
+  gridButton.setAttribute('aria-pressed', 'true');
+}
+cameraMix.value = prefs.mix ?? 50;
+let suspended = false;
+function discardReference() {
+  const lost = referencesLostOnPause(state.mark, automaticAlignment, pointing.alignmentSource);
+  if (lost.mark || markSamples) clearMark();
+  if (lost.recognition) resetRecognition();
+  if (lost.star) {
+    pointing.resetAlignment();
+    sensor.useCompass();
+  }
+  referenceNotice(lost.mark, lost.recognition ? 'recognition' : lost.star ? 'star' : false);
+}
+
+function referenceNotice(marked, aligned) {
+  const advice = aligned === 'recognition' ? 'Bitte neu erkennen.' : 'Bitte neu ausrichten.';
+  const message = [aligned && advice, marked && 'Bitte Marke neu setzen.'].filter(Boolean).join(' ');
+  if (!message) return;
+  logEvent('Lagebezug verworfen. ' + message);
+  if (document.hidden || suspended) {
+    resumeMessage = message;
+    remember({ notice: message });
+  } else cameraNotice(message, 6000);
+}
+
+function resumeTools() {
+  if (document.hidden) return;
+  if (suspended) logEvent('Zurück im Vordergrund');
+  suspended = false;
+  if (resumeMessage) {
+    cameraNotice(resumeMessage, 6000);
+    resumeMessage = '';
+    remember({ notice: '' });
+  }
+  if (!prefs.follow) return;
+  if (followPhase === 'off') void sensor.start();
+  if (followPhase === 'off' || followPhase === 'requesting' || !prefs.camera ||
+      cameraFeed.active || cameraFeed.pending || moving || state.view !== 'sky') return;
+  cameraFeed.setPalette(state.night, state.light);
+  cameraZoom = prefs.zoom ?? 1;
+  void cameraFeed.start();
+}
+
+function suspendTools() {
+  if (suspended) return;
+  suspended = true;
+  logEvent('Im Hintergrund');
+  discardReference();
+  if (cameraFeed.active || cameraFeed.pending) cameraFeed.stop();
+}
+
+let resumeMessage = prefs.notice || '';
+// On a full reload even an absolute correction is gone. Only the reminder survives.
+if (prefs.marked || prefs.aligned) {
+  referenceNotice(prefs.marked, prefs.aligned);
+  remember({ marked: false, aligned: false });
+}
+let lastAngle = sensor.screenAngle;
+function logRotation() {
+  const next = sensor.screenAngle;
+  if (next === lastAngle) return;
+  lastAngle = next;
+  logEvent('Bildschirm gedreht · ' + next + '°');
+}
+if (screen.orientation?.addEventListener) screen.orientation.addEventListener('change', logRotation);
+else window.addEventListener('orientationchange', logRotation);
+
 window.setInterval(tick, 250);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    if (cameraFeed.active || cameraFeed.pending) cameraFeed.stop();
+    suspendTools();
     if (followPhase === 'waiting') waitingAltitude = undefined;
     heldPointers.clear();
     holdUntil = 0;
     window.clearTimeout(holdTimeout);
     stopFollowingFrames();
   } else {
+    resumeTools();
     tick();
     scheduleFollow();
   }
 });
-window.addEventListener('pagehide', () => cameraFeed.stop('', false));
+window.addEventListener('pagehide', suspendTools);
+window.addEventListener('pageshow', event => { if (event.persisted) resumeTools(); });
 applyNight();
 const landscape = setupLandscape(element, margin => {
   if (guideMargin === margin) return;
@@ -1284,7 +1654,8 @@ const landscape = setupLandscape(element, margin => {
 });
 new ResizeObserver(render).observe(map);
 render();
-setupWakeLock(element('wake'));
+setupWakeLock(element('wake'), !!prefs.wake, wake => remember({ wake }));
+resumeTools();
 const updateButton = element('apply-update');
 void setupUpdates(element('update-notice'), updateButton, () => {
   reloadReady = true;

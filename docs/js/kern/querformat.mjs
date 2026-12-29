@@ -11,9 +11,8 @@ const SECTIONS = {
 
 export function setupLandscape(element, onInset) {
   const layout = matchMedia('(orientation: landscape) and (max-height: 560px)');
-  const map = element('map'), tools = element('landscape-tools');
+  const map = element('map');
   const toggle = element('menu-toggle'), rail = element('menu-rail'), panel = element('menu-panel');
-  const shortcuts = element('camera-shortcuts');
   const originals = new Map();
   const tabs = Object.keys(SECTIONS).map(name => ({
     name, button: element('menu-' + name), group: element('panel-' + name),
@@ -30,7 +29,7 @@ export function setupLandscape(element, onInset) {
   }
 
   function reserveSpace() {
-    if (tools.hidden) return;
+    if (toggle.hidden) return;
     const edge = panel.hidden ? toggle : panel;
     const space = Math.ceil(map.clientWidth - edge.getBoundingClientRect().left + 10);
     map.style.setProperty('--control-inset', space + 'px');
@@ -40,6 +39,7 @@ export function setupLandscape(element, onInset) {
 
   function close() {
     rail.hidden = panel.hidden = true;
+    updateShortcuts();
     map.removeEventListener('click', freeMap);
     document.removeEventListener('keydown', escape);
     toggle.setAttribute('aria-expanded', 'false');
@@ -53,6 +53,7 @@ export function setupLandscape(element, onInset) {
 
   function open(tab, remember = false) {
     rail.hidden = false;
+    updateShortcuts();
     map.addEventListener('click', freeMap);
     document.addEventListener('keydown', escape);
     toggle.setAttribute('aria-expanded', 'true');
@@ -78,8 +79,7 @@ export function setupLandscape(element, onInset) {
     [element('quick-photo'), element('camera-photo')],
   ];
   function updateShortcuts() {
-    const available = !element('camera-controls').hidden && !element('recognize').hidden;
-    shortcuts.hidden = !available;
+    const available = !toggle.hidden && rail.hidden && !element('camera-controls').hidden;
     for (const [quick, original] of quickActions) {
       quick.hidden = !available || original.hidden;
       quick.disabled = original.disabled;
@@ -106,19 +106,18 @@ export function setupLandscape(element, onInset) {
       }
       preserveAndMove(element('location-status'), element('map-notices'));
       preserveAndMove(element('update-notice'), element('map-notices'));
-      tools.hidden = false;
+      toggle.hidden = false;
       close();
-      updateShortcuts();
       for (const control of [element('camera-controls'), element('recognize'), element('camera-photo')]) {
         cameraChanges.observe(control, { attributes: true, attributeFilter: ['hidden', 'disabled', 'aria-pressed'] });
       }
-      resize.observe(tools);
+      resize.observe(map);
       resize.observe(panel);
       if (!element('photo-save').hidden) showPhoto();
     } else {
       cameraChanges.disconnect();
       resize.disconnect();
-      tools.hidden = true;
+      toggle.hidden = true;
       close();
       for (const [control, marker] of originals) marker.replaceWith(control);
       originals.clear();

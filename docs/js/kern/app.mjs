@@ -5,7 +5,7 @@ import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, 
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
 import { createCameraFeed } from '../sensoren/kamera.mjs';
 import { cameraCrop, cameraFocalLength, DEFAULT_CAMERA_FIELD, projectCamera } from '../himmel/kamera.mjs';
-import { angleBetween, recognitionDrift, transferAlignment } from '../himmel/ausrichten.mjs';
+import { angleBetween, recognitionDrift, recognitionMotion, transferAlignment } from '../himmel/ausrichten.mjs';
 import { createPointing } from './peilung.mjs';
 import { starsAt } from '../himmel/sterne.mjs';
 import { nextJupiterRise, planetsAt } from '../himmel/planeten.mjs';
@@ -87,6 +87,8 @@ let frozenSky;
 let cameraZoom = 1;
 let recognition;
 let automaticAlignment;
+// Keep the last successful exposure for the report, independent of calibration resets.
+let previousExposure;
 let recognitionMessage = '';
 let recognitionMessageTimer;
 const NO_RECOGNITION = 'Keine Sterne sicher erkannt. Freien Himmel suchen und Handy ruhig halten.';
@@ -132,6 +134,11 @@ function finishRecognition(message = '', result = {}) {
 function correctedCamera(raw) {
   if (!automaticAlignment) return pointing.corrected(raw);
   return transferAlignment(raw, automaticAlignment.reference, automaticAlignment.solved);
+}
+
+function forgetGyroReference() {
+  // A new sensor subscription may start with a different heading origin.
+  if (previousExposure) previousExposure = { solved: previousExposure.solved };
 }
 
 function resetRecognition(message = '') {
@@ -191,6 +198,9 @@ function solveCapture(job, image) {
         return;
       }
       const drift = recognitionDrift(automaticAlignment, relative, result.camera, end);
+      const exposure = { solved: result.camera, relative };
+      const rotation = recognitionMotion(previousExposure, exposure);
+      previousExposure = exposure;
       pointing.resetAlignment();
       pointing.invalidateReadings();
       automaticAlignment = {
@@ -214,7 +224,7 @@ function solveCapture(job, image) {
         summary += (absolute ? ', Kompass lag ' + offset + '° daneben.' : '.') +
           (useGyro ? ' Lage danach: Kreisel.' : ' Kein Kreisel verfügbar. Lage danach: Kompass.');
       }
-      finishRecognition(summary, { count: result.matches.length, rms: result.rms, gyroscope: useGyro, drift });
+      finishRecognition(summary, { count: result.matches.length, rms: result.rms, gyroscope: useGyro, drift, rotation });
       recognitionMessageTimer = setTimeout(() => {
         recognitionMessageTimer = undefined;
         recognitionMessage = '';
@@ -712,6 +722,7 @@ const sensor = createOrientationSensor({
     text(notice, message);
     if (phase === 'off' && message) sensorNoticeTimeout = window.setTimeout(hideSensorNotice, 10000);
     if (phase === 'off') {
+      forgetGyroReference();
       automaticAlignment = undefined;
       finishRecognition();
       cameraFeed.stop('', false);
@@ -738,6 +749,7 @@ const sensor = createOrientationSensor({
   onFreshness(fresh) {
     const notice = element('sensor-status');
     if (!fresh) {
+      forgetGyroReference();
       if (automaticAlignment?.gyroscope) resetRecognition('Bitte neu erkennen.');
       pointing.invalidateReadings();
       stopFollowingFrames();

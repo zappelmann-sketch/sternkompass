@@ -1,4 +1,4 @@
-import { anglesFromVector, cameraDistance } from './lage.mjs';
+import { anglesFromVector, cameraDistance, cameraRotation } from './lage.mjs';
 
 const DEG = Math.PI / 180;
 const BRIGHT_PLANETS = new Set(['jupiter', 'mars', 'saturn', 'venus']);
@@ -72,6 +72,22 @@ export function recognitionDrift(previous, relative, solved, capturedAt) {
   return {
     seconds: Math.round((capturedAt - previous.capturedAt) / 1000),
     angle: cameraDistance(predicted, solved),
+  };
+}
+
+export function recognitionMotion(previous, current) {
+  if (!previous) return undefined;
+  const stars = cameraRotation(previous.solved, current.solved);
+  if (!previous.relative || !current.relative) return { stars };
+  const gyro = cameraRotation(previous.relative, current.relative);
+  // Below 2° the axis and scale are dominated by noise. Allow roundoff at 2°.
+  const comparable = stars.angle >= 2 - 1e-10;
+  const predicted = transferAlignment(current.relative, previous.relative, previous.solved);
+  return {
+    stars, gyro,
+    axisAngle: comparable && gyro.axis ? angleBetween(stars.axis, gyro.axis) : undefined,
+    ratio: comparable ? gyro.angle / stars.angle : undefined,
+    centerError: angleBetween(predicted.forward, current.solved.forward),
   };
 }
 

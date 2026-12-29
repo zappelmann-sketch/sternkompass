@@ -107,6 +107,22 @@ export function interpolateCamera(previous, target, fraction) {
   return cameraFromQuaternion(x / norm, y / norm, z / norm, w / norm);
 }
 
+// Columns of startᵀ · end in the initial image frame (right, up, toward the viewer).
+export function cameraRotation(start, end) {
+  const local = v => ({ x: dot(start.right, v), y: dot(start.up, v), z: -dot(start.forward, v) });
+  const [x, y, z, w] = quaternion({
+    right: local(end.right), up: local(end.up), forward: local(end.forward),
+  });
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-12) return { angle: 0 };
+  // Pick the shortest turn. At exactly 180° both signs describe the same rotation.
+  const scale = (w < 0 ? -1 : 1) / length;
+  return {
+    angle: 2 * Math.atan2(length, Math.abs(w)) / DEG,
+    axis: { x: x * scale, y: y * scale, z: z * scale },
+  };
+}
+
 export function cameraDistance(a, b) {
   const cosine = (dot(a.right, b.right) + dot(a.up, b.up) + dot(a.forward, b.forward) - 1) / 2;
   return Math.acos(Math.max(-1, Math.min(1, cosine))) / DEG;

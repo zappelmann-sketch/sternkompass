@@ -92,60 +92,56 @@
       </div>
       <div id="guide" hidden aria-hidden="true"><span id="guide-arrow">↑</span><span id="guide-distance"></span></div>
     </div>
-    <div id="landscape-tools" hidden>
-      <button id="menu-toggle" type="button" aria-label="Menü öffnen" aria-expanded="false" aria-controls="menu-rail">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    <button id="menu-toggle" class="landscape-control" hidden type="button" aria-label="Menü öffnen" aria-expanded="false" aria-controls="menu-rail">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <button class="landscape-control camera-shortcut" id="quick-recognize" type="button" aria-label="Sterne erkennen" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v5m-2.5-2.5h5M19 16v6m-3-3h6"/></svg>
+    </button>
+    <button class="landscape-control camera-shortcut" id="quick-photo" type="button" aria-label="Foto" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
+    </button>
+    <nav id="menu-rail" class="landscape-control" aria-label="Bereiche" hidden>
+      <button id="menu-pointing" type="button" aria-label="Zeigen und Ausrichten" aria-controls="panel-pointing" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
+        <span>Zeigen</span>
       </button>
-      <div id="camera-shortcuts">
-        <button id="quick-recognize" type="button" aria-label="Sterne erkennen" aria-pressed="false" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2v5m-2.5-2.5h5M19 16v6m-3-3h6"/></svg>
-        </button>
-        <button id="quick-photo" type="button" aria-label="Foto" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
-        </button>
-      </div>
-      <nav id="menu-rail" aria-label="Bereiche" hidden>
-        <button id="menu-pointing" type="button" aria-label="Zeigen und Ausrichten" aria-controls="panel-pointing" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
-          <span>Zeigen</span>
-        </button>
-        <button id="menu-camera" type="button" aria-label="Kamera" aria-controls="panel-camera" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
-          <span>Kamera</span>
-        </button>
-        <button id="menu-jupiter" type="button" aria-label="Jupiter" aria-controls="panel-jupiter" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5 7q6 3 14 0M3 12q5 2 9 1m5-.5 4-1M5 17q8 3 14 0"/><ellipse cx="14.5" cy="13" rx="2.5" ry="1.6"/></svg>
-          <span>Jupiter</span>
-        </button>
-        <button id="menu-display" type="button" aria-label="Anzeige" aria-controls="panel-display" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3M14 7a4 4 0 1 0 3 6 5 5 0 0 1-3-6z"/></svg>
-          <span>Anzeige</span>
-        </button>
-        <button id="menu-site" type="button" aria-label="Zeit und Ort" aria-controls="panel-site" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0zM12 6v4l3 2"/></svg>
-          <span>Zeit/Ort</span>
-        </button>
-        <button id="menu-test" type="button" aria-label="Testmodus und Bericht" aria-controls="panel-test" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9zM8 13l3 3 5-6"/></svg>
-          <span>Test</span>
-        </button>
-        <button id="menu-info" type="button" aria-label="Informationen und Bildnachweise" aria-controls="panel-info" aria-expanded="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M11 11h1v6m-2 0h4M12 7v.5"/></svg>
-          <span>Info</span>
-        </button>
-      </nav>
-      <aside id="menu-panel" aria-label="Einstellungen" hidden>
-        <section id="panel-pointing" aria-labelledby="menu-pointing" hidden></section>
-        <section id="panel-camera" aria-labelledby="menu-camera" hidden>
-          <p id="camera-requires-follow">Für die Kamera zuerst den Zeigemodus einschalten.</p>
-        </section>
-        <section id="panel-jupiter" aria-labelledby="menu-jupiter" hidden></section>
-        <section id="panel-display" aria-labelledby="menu-display" hidden></section>
-        <section id="panel-site" aria-labelledby="menu-site" hidden></section>
-        <section id="panel-test" aria-labelledby="menu-test" hidden></section>
-        <section id="panel-info" aria-labelledby="menu-info" hidden></section>
-      </aside>
-    </div>
+      <button id="menu-camera" type="button" aria-label="Kamera" aria-controls="panel-camera" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>Kamera</span>
+      </button>
+      <button id="menu-jupiter" type="button" aria-label="Jupiter" aria-controls="panel-jupiter" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5 7q6 3 14 0M3 12q5 2 9 1m5-.5 4-1M5 17q8 3 14 0"/><ellipse cx="14.5" cy="13" rx="2.5" ry="1.6"/></svg>
+        <span>Jupiter</span>
+      </button>
+      <button id="menu-display" type="button" aria-label="Anzeige" aria-controls="panel-display" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3M14 7a4 4 0 1 0 3 6 5 5 0 0 1-3-6z"/></svg>
+        <span>Anzeige</span>
+      </button>
+      <button id="menu-site" type="button" aria-label="Zeit und Ort" aria-controls="panel-site" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0zM12 6v4l3 2"/></svg>
+        <span>Zeit/Ort</span>
+      </button>
+      <button id="menu-test" type="button" aria-label="Testmodus und Bericht" aria-controls="panel-test" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9zM8 13l3 3 5-6"/></svg>
+        <span>Test</span>
+      </button>
+      <button id="menu-info" type="button" aria-label="Informationen und Bildnachweise" aria-controls="panel-info" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M11 11h1v6m-2 0h4M12 7v.5"/></svg>
+        <span>Info</span>
+      </button>
+    </nav>
+    <aside id="menu-panel" class="landscape-control" aria-label="Einstellungen" hidden>
+      <section id="panel-pointing" aria-labelledby="menu-pointing" hidden></section>
+      <section id="panel-camera" aria-labelledby="menu-camera" hidden>
+        <p id="camera-requires-follow">Für die Kamera zuerst den Zeigemodus einschalten.</p>
+      </section>
+      <section id="panel-jupiter" aria-labelledby="menu-jupiter" hidden></section>
+      <section id="panel-display" aria-labelledby="menu-display" hidden></section>
+      <section id="panel-site" aria-labelledby="menu-site" hidden></section>
+      <section id="panel-test" aria-labelledby="menu-test" hidden></section>
+      <section id="panel-info" aria-labelledby="menu-info" hidden></section>
+    </aside>
     <section aria-label="Steuerung">
       <button id="follow" type="button" aria-pressed="false">Zeigemodus</button>
       <button id="camera" type="button" aria-pressed="false" hidden>Kamera</button>
@@ -223,7 +219,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.1</span></footer>
+    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.2</span></footer>
   </main>
 </body>
 </html>

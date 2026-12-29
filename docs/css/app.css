@@ -442,7 +442,7 @@ a { color: var(--accent); }
     margin: 0;
   }
   main { position: fixed; inset: 0; }
-  main > :not(#map, #landscape-tools) { display: none !important; }
+  main > :not(#map, .landscape-control) { display: none !important; }
   #map {
     --control-inset: 64px;
     position: absolute;
@@ -473,18 +473,14 @@ a { color: var(--accent); }
   #map-notices #apply-update { pointer-events: auto; }
   #map-notices .pointing-buttons { flex-basis: 100%; }
   #align-panel { margin-right: var(--control-inset); }
-  #landscape-tools {
+  .landscape-control {
     --rail-width: calc(56px + env(safe-area-inset-right, 0px));
     --glass: rgb(10 17 30 / .94);
-    position: absolute;
-    inset: 0;
     z-index: 4;
-    pointer-events: none;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
-  #landscape-tools > * { pointer-events: auto; }
-  #landscape-tools svg {
+  .landscape-control svg {
     display: block;
     width: 24px;
     height: 24px;
@@ -495,7 +491,7 @@ a { color: var(--accent); }
     fill: none;
     pointer-events: none;
   }
-  #menu-toggle, #camera-shortcuts > button {
+  #menu-toggle, .camera-shortcut {
     display: grid;
     place-items: center;
     width: 44px;
@@ -510,22 +506,22 @@ a { color: var(--accent); }
     position: absolute;
     right: calc(6px + env(safe-area-inset-right, 0px));
     top: max(2px, env(safe-area-inset-top, 0px));
-    z-index: 1;
+    z-index: 5;
   }
   #menu-toggle[aria-expanded=true], #quick-recognize[aria-pressed=true] {
     color: var(--accent);
     background: var(--panel);
   }
   #menu-toggle[aria-expanded=true] path { d: path("M5 5L19 19M19 5L5 19"); }
-  #camera-shortcuts {
+  .camera-shortcut {
     position: absolute;
     right: calc(6px + env(safe-area-inset-right, 0px));
     top: calc(max(2px, env(safe-area-inset-top, 0px)) + 54px);
-    display: grid;
-    gap: 10px;
   }
-  #camera-shortcuts:has(+ #menu-rail:not([hidden])) { display: none; }
-  #camera-shortcuts button:disabled { opacity: .58; }
+  #quick-photo {
+    top: calc(max(2px, env(safe-area-inset-top, 0px)) + 108px);
+  }
+  .camera-shortcut:disabled { opacity: .58; }
   #menu-rail, #menu-panel {
     position: absolute;
     top: 0;
@@ -610,13 +606,13 @@ a { color: var(--accent); }
   #menu-panel #report-text { width: 100%; user-select: text; }
   #menu-panel footer { margin: 0; }
 
-  :root[data-night] #landscape-tools {
+  :root[data-night] .landscape-control {
     --glass: rgb(20 0 0 / .96);
     accent-color: var(--accent);
     scrollbar-color: var(--ink) var(--bg);
   }
-  :root[data-night] :is(#menu-toggle, #camera-shortcuts > button) { background: rgb(27 0 0 / .82); }
+  :root[data-night] :is(#menu-toggle, .camera-shortcut) { background: rgb(27 0 0 / .82); }
   :root[data-night] #menu-panel::-webkit-scrollbar { background: var(--bg); width: 5px; }
   :root[data-night] #menu-panel::-webkit-scrollbar-thumb { background: var(--ink); }
-  :root[data-night] #landscape-tools :focus { outline-color: var(--accent); }
+  :root[data-night] :is(.landscape-control:focus, .landscape-control :focus) { outline-color: var(--accent); }
 }

@@ -17,7 +17,26 @@ const cameraLabel = (used) => 'Gezielt: ' + (used ? 'mit Kamera' : 'ohne Kamera'
 const HISTORY_KEY = 'sternkompass.recognitionHistory';
 const MAX_ATTEMPTS = 30;
 
-export function recognitionLine(date, { count, rms, motion, drift, gyroscope, azimuth, altitude }) {
+function decimal(number) {
+  return number.toFixed(2).replace('-0.00', '0.00').replace('-', '−').replace('.', ',');
+}
+
+function turnLabel(turn) {
+  if (!turn) return '–';
+  const axis = turn.axis;
+  if (!axis) return degree(turn.angle) + ' (–)';
+  return degree(turn.angle) + ' (' + [axis.x, axis.y, axis.z].map(decimal).join('; ') + ')';
+}
+
+function rotationLine({ stars, gyro, axisAngle, ratio, centerError }) {
+  const angleLabel = value => Number.isFinite(value) ? degree(value) : '–';
+  return '  Drehung (rechts, oben, zum Betrachter): Sterne ' + turnLabel(stars) +
+    ' · Kreisel ' + turnLabel(gyro) + ' · Achsenwinkel ' + angleLabel(axisAngle) +
+    ' · Kreisel/Sterne ' + (Number.isFinite(ratio) ? decimal(ratio) : '–') +
+    ' · Fehler Bildmitte ' + angleLabel(centerError);
+}
+
+export function recognitionLine(date, { count, rms, motion, drift, gyroscope, azimuth, altitude, rotation }) {
   const time = date.toTimeString().slice(0, 8);
   const outcome = count ? count + ' Sterne, Rest ' + degree(rms)
     : motion ? 'zu viel Bewegung' : 'keine sicher erkannt';
@@ -25,8 +44,9 @@ export function recognitionLine(date, { count, rms, motion, drift, gyroscope, az
     ? Math.round(wrapAzimuth(azimuth)) % 360 + '° ' + directionName(azimuth)
     : 'Richtung unbekannt';
   const offset = drift ? 'Drift ' + degree(drift.angle) + ' in ' + drift.seconds + ' s' : '–';
-  return [time, outcome, heading + ', ' + Math.round(altitude) + '°', offset,
+  const line = [time, outcome, heading + ', ' + Math.round(altitude) + '°', offset,
     gyroscope ? 'Kreisel' : 'Kompass'].join(' · ');
+  return rotation ? line + '\n' + rotationLine(rotation) : line;
 }
 
 export function createRecognitionHistory(getStore = () => sessionStorage) {

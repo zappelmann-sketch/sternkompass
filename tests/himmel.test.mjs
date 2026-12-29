@@ -7,7 +7,7 @@ import { cameraCrop, cameraFocalLength, DEFAULT_CAMERA_FIELD, projectCamera } fr
 import { createOrientationSensor } from '../docs/js/sensoren/ausrichtung.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, cameraFromDevice, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../docs/js/himmel/lage.mjs';
 import { createRecognitionHistory, formatPointingReport, recognitionLine } from '../docs/js/kern/peilung.mjs';
-import { alignCamera, alignmentObjects, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, recognitionDrift, secondStars, suggestFirstStar, transferAlignment } from '../docs/js/himmel/ausrichten.mjs';
+import { alignCamera, alignmentObjects, applyAlignment, angleBetween, classifyMeasurement, pointingResidual, recognitionDrift, recognitionMotion, secondStars, suggestFirstStar, transferAlignment } from '../docs/js/himmel/ausrichten.mjs';
 import { nextJupiterRise, planetsAt } from '../docs/js/himmel/planeten.mjs';
 import { starsAt } from '../docs/js/himmel/sterne.mjs';
 
@@ -367,6 +367,106 @@ test('Frozen camera chart draws stars and labels without recognition rings', (t)
   assert.equal(calls.stars, 2);
   assert.deepEqual(calls.names, ['Sirius', 'Sirius']);
   assert.ok(!calls.arcs.includes(8));
+});
+
+function compareSlew(start, end, sensor) {
+  return recognitionMotion({ solved: start, relative: sensor(start) }, { solved: end, relative: sensor(end) });
+}
+
+const panStart = cameraFromAngles(120, 33);
+const panEnd = cameraFromAngles(155, 33);
+const gyroNorth = pose => applyAlignment(pose, { yaw: 137, pitch: 0 });
+
+test('A fixed gyro north offset cancels even when the compass jumps', () => {
+  const previous = { solved: panStart, relative: gyroNorth(panStart), absolute: cameraFromAngles(136, 33) };
+  const current = { solved: panEnd, relative: gyroNorth(panEnd), absolute: cameraFromAngles(215, 33) };
+  const result = recognitionMotion(previous, current);
+  near(result.stars.angle, 35);
+  near(result.ratio, 1);
+  near(result.axisAngle, 0);
+  near(result.centerError, 0);
+  // Increasing azimuth is clockwise about the zenith.
+  near(result.stars.axis.x, 0);
+  near(result.stars.axis.y, -Math.cos(33 * Math.PI / 180));
+  near(result.stars.axis.z, Math.sin(33 * Math.PI / 180));
+});
+
+test('A fixed 16° device roll turns the pan axis without scaling the slew', () => {
+  const result = compareSlew(panStart, panEnd, pose =>
+    applyAlignment(gyroNorth(pose), { yaw: 0, pitch: 0, roll: 16 }));
+  near(result.ratio, 1);
+  near(result.axisAngle, 13.41, .01);
+  assert.ok(result.gyro.axis.x < 0);
+  assert.ok(result.centerError > 0);
+});
+
+test('Gyro reporting 71.2% of a pan preserves the axis', () => {
+  const result = compareSlew(panStart, panEnd, pose => gyroNorth(
+    pose === panStart ? panStart : cameraFromAngles(120 + 35 * .712, 33)));
+  near(result.gyro.angle, 24.92);
+  near(result.ratio, .712);
+  near(result.axisAngle, 0);
+  near(result.centerError, 8.45, .01);
+  const history = createRecognitionHistory(() => null);
+  history.add({ count: 31, rms: .09, altitude: 33, azimuth: 155, gyroscope: true, rotation: result });
+  const report = formatPointingReport('0.5.2', '', [], history.lines);
+  assert.match(report, /Sterne 35,0° \(0,00; −0,84; 0,54\) · Kreisel 24,9°/);
+  assert.match(report, /Achsenwinkel 0,0° · Kreisel\/Sterne 0,71 · Fehler Bildmitte 8,5°/);
+});
+
+test('A 17° mounting offset on an altitude slew leaves the angle intact', () => {
+  const middle = cameraFromAngles(120, 47.5);
+  const tilted = applyAlignment(middle, { yaw: 17, pitch: 0 });
+  const result = compareSlew(cameraFromAngles(120, 30), cameraFromAngles(120, 65),
+    pose => transferAlignment(tilted, middle, gyroNorth(pose)));
+  near(result.stars.angle, 35);
+  near(result.stars.axis.x, 1);
+  near(result.axisAngle, 17);
+  near(result.ratio, 1);
+  near(result.centerError, 9.253, .001);
+});
+
+test('Small slews keep both turns and center error, axis comparison starts at 2°', () => {
+  const start = { solved: panStart, relative: panStart };
+  const measure = angle => recognitionMotion(start, {
+    solved: cameraFromAngles(120 + angle, 33), relative: cameraFromAngles(121, 33),
+  });
+  const small = measure(1.99);
+  near(small.stars.angle, 1.99);
+  near(small.gyro.angle, 1);
+  assert.ok(small.centerError > .8);
+  assert.equal(small.axisAngle, undefined);
+  assert.equal(small.ratio, undefined);
+  const boundary = measure(2);
+  near(boundary.axisAngle, 0);
+  near(boundary.ratio, .5);
+  const entry = { count: 25, rms: .1, altitude: 33, gyroscope: true };
+  const line = recognitionLine(new Date(), { ...entry, rotation: small });
+  assert.match(line, /Sterne 2,0° .*Kreisel 1,0° .*Achsenwinkel – · Kreisel\/Sterne – · Fehler Bildmitte 0,8°/);
+});
+
+test('After a gyro restart only the stellar turn is comparable', () => {
+  const rotation = recognitionMotion({ solved: panStart }, { solved: panEnd, relative: gyroNorth(panEnd) });
+  near(rotation.stars.angle, 35);
+  const line = recognitionLine(new Date(), { count: 22, rms: .1, altitude: 33, rotation, gyroscope: true });
+  assert.match(line, /Sterne 35,0° .*Kreisel – · Achsenwinkel – · Kreisel\/Sterne – · Fehler Bildmitte –/);
+});
+
+test('Stationary exposures have no axis or ratio, pure roll leaves the center fixed', () => {
+  const start = { solved: panStart, relative: panStart };
+  assert.equal(recognitionMotion(undefined, start), undefined);
+  const still = recognitionMotion(start, start);
+  assert.equal(still.stars.axis, undefined);
+  assert.equal(still.ratio, undefined);
+  assert.equal(still.axisAngle, undefined);
+  const roll = applyAlignment(panStart, { yaw: 0, pitch: 0, roll: -170 });
+  const result = recognitionMotion(start, { solved: panStart, relative: roll });
+  near(result.centerError, 0);
+  near(result.gyro.axis.z, -1);
+  near(result.gyro.angle, 170);
+  const starsOnly = recognitionMotion(start, { solved: panEnd });
+  near(starsOnly.stars.angle, 35);
+  assert.equal(starsOnly.gyro, undefined);
 });
 
 test('Re-recognition measures gyro drift at the new exposure, including roll', () => {

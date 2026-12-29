@@ -2,6 +2,7 @@ import { setupLandscape } from './querformat.mjs';
 import { createMapScales } from '../grafik/skalen.mjs';
 import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
+import { createGyroTest } from '../himmel/kreiseltest.mjs';
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
 import { createCameraFeed } from '../sensoren/kamera.mjs';
 import { cameraCrop, cameraFocalLength, DEFAULT_CAMERA_FIELD, projectCamera } from '../himmel/kamera.mjs';
@@ -699,8 +700,78 @@ pointing = createPointing({
 });
 pointing.updateSky(skyFrame);
 
+const gyroButton = element('gyro-test');
+const gyroStatus = element('gyro-status');
+let gyroTest;
+let gyroScreen;
+let gyroTimer;
+
+function showGyroReady() {
+  gyroButton.disabled = followPhase !== 'active' || !sensor.reading('relative');
+  text(gyroStatus, followPhase === 'off' ? 'Für den Kreiseltest den Zeigemodus einschalten.'
+    : gyroButton.disabled ? 'Noch keine relative Lage vom Kreisel. Handy kurz bewegen.'
+    : 'Handy ruhig halten, starten und erst nach der Startmessung drehen.');
+}
+
+function stopGyroTest(message) {
+  clearTimeout(gyroTimer);
+  gyroTest = undefined;
+  text(gyroButton, 'Kreiseltest starten');
+  showGyroReady();
+  text(gyroStatus, message);
+}
+
+function showGyroTurn() {
+  text(gyroStatus, 'Drehung: ' + gyroTest.turn.toLocaleString('de-DE', {
+    minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false,
+  }) + '°');
+}
+
+function waitForRest() {
+  clearTimeout(gyroTimer);
+  gyroButton.disabled = true;
+  text(gyroStatus, (gyroTest.turn === undefined ? 'Startlage' : 'Endlage') + ': Handy 1 s ruhig halten.');
+  gyroTimer = setTimeout(() => {
+    if (sensor.screenAngle !== gyroScreen) return cancelGyroTest();
+    const result = gyroTest.finishWindow(performance.now());
+    if (result) {
+      stopGyroTest(pointing.recordGyroTest({ ...result, screenAngle: gyroScreen }));
+      return;
+    }
+    text(gyroButton, 'Kreiseltest beenden');
+    gyroButton.disabled = false;
+    showGyroTurn();
+    gyroTimer = setInterval(showGyroTurn, 150);
+  }, 1000);
+}
+
+function cancelGyroTest() {
+  if (gyroTest) stopGyroTest('Kreiseltest abgebrochen. Zeigemodus und Bildschirmrichtung beibehalten.');
+}
+
+gyroButton.addEventListener('click', () => {
+  if (gyroTest) {
+    if (sensor.screenAngle !== gyroScreen) return cancelGyroTest();
+    gyroTest.beginEnd(performance.now());
+  } else {
+    const camera = sensor.reading('relative');
+    if (followPhase !== 'active' || !camera) return showGyroReady();
+    gyroScreen = sensor.screenAngle;
+    const absolute = sensor.reading('absolute');
+    gyroTest = createGyroTest({ camera, alpha: sensor.relativeAlpha },
+      absolute && { camera: absolute }, performance.now());
+  }
+  waitForRest();
+});
+
 const sensor = createOrientationSensor({
-  onSample(kind, next, screenAngle) {
+  onSample(kind, next, screenAngle, alpha) {
+    if (gyroTest) {
+      if (screenAngle !== gyroScreen) cancelGyroTest();
+      else if (gyroTest.sample(kind, { camera: next, alpha }, performance.now())) waitForRest();
+    } else if (kind === 'relative' && gyroButton.disabled && followPhase === 'active') {
+      showGyroReady();
+    }
     captureSample(kind, next, screenAngle);
     if (kind !== 'relative' || followPhase !== 'waiting') return;
     // Gravity is independent of heading. The map stays under manual control
@@ -716,6 +787,8 @@ const sensor = createOrientationSensor({
     const wasActive = followPhase === 'active';
     if (phase !== 'waiting') waitingAltitude = undefined;
     followPhase = phase;
+    if (phase === 'off') cancelGyroTest();
+    if (!gyroTest) showGyroReady();
     window.clearTimeout(sensorNoticeTimeout);
     const notice = element('sensor-status');
     notice.hidden = !message;
@@ -747,6 +820,8 @@ const sensor = createOrientationSensor({
     scheduleFollow();
   },
   onFreshness(fresh) {
+    if (!fresh) cancelGyroTest();
+    showGyroReady();
     const notice = element('sensor-status');
     if (!fresh) {
       forgetGyroReference();

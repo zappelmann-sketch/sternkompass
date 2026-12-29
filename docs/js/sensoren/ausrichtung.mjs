@@ -110,7 +110,7 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint, onFr
     receivedRelative = true;
     rawRelative = value;
     const angle = screenAngle();
-    onSample('relative', cameraFromDevice(...value, angle), angle);
+    onSample('relative', cameraFromDevice(...value, angle), angle, value[0]);
     if (source === 'relative') {
       emitCamera();
       return;
@@ -213,6 +213,7 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint, onFr
     start, stop,
     lockSource() { sourceLocked = true; },
     get screenAngle() { return screenAngle(); },
+    get relativeAlpha() { return rawRelative?.[0]; },
     reading(kind) {
       const raw = kind === 'relative' ? rawRelative : rawAbsolute;
       return raw && cameraFromDevice(...raw, screenAngle());

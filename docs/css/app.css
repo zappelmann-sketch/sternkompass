@@ -178,6 +178,10 @@ a { color: var(--accent); }
 .planet-target { color: var(--planet-color, var(--accent)); }
 :root[data-night] .planet-target { color: var(--accent); }
 #test-mode > summary { color: var(--accent); }
+#grid-controls { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .45rem; }
+#grid-controls button { min-height: 44px; }
+#mark-status { font-variant-numeric: tabular-nums; }
+#mark-status:not([hidden]) ~ #status { display: none; }
 #gyro-test { margin-block: .4rem; min-height: 44px; }
 #gyro-status { margin: 0 0 .4rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #location-status { margin-block: .4rem; }

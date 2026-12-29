@@ -2,6 +2,7 @@ import { setupLandscape } from './querformat.mjs';
 import { createMapScales } from '../grafik/skalen.mjs';
 import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
+import { markAlignment, markDirection } from '../himmel/gradnetz.mjs';
 import { createGyroTest } from '../himmel/kreiseltest.mjs';
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
 import { createCameraFeed } from '../sensoren/kamera.mjs';
@@ -88,6 +89,8 @@ let frozenSky;
 let cameraZoom = 1;
 let recognition;
 let automaticAlignment;
+let temporaryAlignment;
+let followSource;
 // Keep the last successful exposure for the report, independent of calibration resets.
 let previousExposure;
 let recognitionMessage = '';
@@ -133,8 +136,9 @@ function finishRecognition(message = '', result = {}) {
 }
 
 function correctedCamera(raw) {
-  if (!automaticAlignment) return pointing.corrected(raw);
-  return transferAlignment(raw, automaticAlignment.reference, automaticAlignment.solved);
+  const alignment = temporaryAlignment ?? automaticAlignment;
+  if (!alignment) return pointing.corrected(raw);
+  return transferAlignment(raw, alignment.reference, alignment.solved);
 }
 
 function forgetGyroReference() {
@@ -143,6 +147,7 @@ function forgetGyroReference() {
 }
 
 function resetRecognition(message = '') {
+  clearMark();
   automaticAlignment = undefined;
   finishRecognition(message);
   sensor.useCompass();
@@ -198,6 +203,7 @@ function solveCapture(job, image) {
         render();
         return;
       }
+      clearMark();
       const drift = recognitionDrift(automaticAlignment, relative, result.camera, end);
       const exposure = { solved: result.camera, relative };
       const rotation = recognitionMotion(previousExposure, exposure);
@@ -334,7 +340,8 @@ function renderCamera(sky) {
     map.style.setProperty('--camera-opacity', String(Math.min(1, mix / 50)));
     map.style.setProperty('--camera-mirror', (frozenSky?.mirrored ?? state.mirrored) ? '-1' : '1');
   }
-  canvas.style.opacity = active ? String(Math.min(1, (100 - mix) / 50)) : '';
+  const testing = !photo && (state.grid || state.mark);
+  canvas.style.opacity = active && !testing ? String(Math.min(1, (100 - mix) / 50)) : '';
   return active;
 }
 
@@ -512,9 +519,11 @@ function renderGuide(active, point, vector, covered = false) {
 function render() {
   const sky = state.view === 'sky';
   const following = followPhase === 'active';
-  state.headingKnown = followPhase !== 'waiting' && (!!automaticAlignment || pointing.headingKnown);
+  state.headingKnown = temporaryAlignment?.headingKnown ??
+    (followPhase !== 'waiting' && (!!automaticAlignment || pointing.headingKnown));
   const cameraOn = renderCamera(sky && !moving);
   const basis = frozenSky?.camera ?? camera;
+  updateMark(sky && !moving && !frozenSky, basis);
   const other = pointing.target;
   const width = canvas.clientWidth, height = canvas.clientHeight;
   const cameraFocal = cameraOn
@@ -532,7 +541,7 @@ function render() {
   const gravityOnly = followPhase === 'waiting' && waitingAltitude !== undefined;
   state.scaleBounds = updateScales(showScales, azimuth, gravityOnly ? waitingAltitude : altitude,
     state.headingKnown, gravityOnly || (following && !!sensorCamera));
-  const chartState = cameraOn || recognizedObjects ? { ...state, cameraFocal, hideSkyObjects: aiming,
+  const chartState = cameraOn || recognizedObjects ? { ...state, cameraFocal, hideSkyObjects: aiming || onlyCamera,
     mirrored: frozenSky?.mirrored ?? state.mirrored, photoOverlay: !!frozenSky, recognizedObjects } : state;
   pointing.render(sky && !moving, !!frozenSky);
   element('camera-aim').hidden = !aiming;
@@ -574,7 +583,7 @@ function render() {
   element('forget-location').hidden = !state.personalSite;
   for (const id of ['center', 'fly', 'back', 'time-now']) element(id).disabled = moving || (!sky && id === 'time-now');
   const heading = state.headingKnown ? 'Azimut ' + (Math.round(azimuth) % 360) + '° · ' : '';
-  const pointingLabel = automaticAlignment ? 'ausgerichtet durch Sternerkennung'
+  const pointingLabel = temporaryAlignment ? 'Kreisel' : automaticAlignment ? 'ausgerichtet durch Sternerkennung'
     : pointing.name ? 'ausgerichtet an ' + pointing.name
     : state.headingKnown ? 'Kompass, ungefähr' : 'nicht ausgerichtet';
   const hint = element('compass-hint');
@@ -688,6 +697,7 @@ pointing = createPointing({
   cameraActive: () => cameraFeed.active && cameraMix.valueAsNumber > 0,
   onCalibration(aim) {
     if (aim) {
+      clearMark();
       automaticAlignment = undefined;
       finishRecognition();
       sensor.lockSource();
@@ -699,6 +709,111 @@ pointing = createPointing({
   },
 });
 pointing.updateSky(skyFrame);
+
+const gridButton = element('grid');
+const markButton = element('mark');
+const markNotice = element('mark-status');
+const markHint = element('mark-hint');
+let markSamples;
+let markTimer;
+let markMessage = '';
+
+gridButton.addEventListener('click', () => {
+  state.grid = !state.grid;
+  gridButton.setAttribute('aria-pressed', String(state.grid));
+  render();
+});
+
+function clearMark(message = '') {
+  if (!state.mark && !markSamples) return;
+  clearTimeout(markTimer);
+  markSamples = state.mark = undefined;
+  markMessage = message;
+  text(markButton, 'Marke setzen');
+  if (temporaryAlignment) {
+    const { keepRelative } = temporaryAlignment;
+    temporaryAlignment = undefined;
+    if (!keepRelative) sensor.useCompass();
+    if (rawSensorCamera) sensorCamera = correctedCamera(rawSensorCamera);
+    scheduleFollow();
+  }
+  if (message) markTimer = setTimeout(() => {
+    markMessage = '';
+    scheduleRender();
+  }, 4000);
+  scheduleRender();
+}
+
+function finishMark() {
+  const end = performance.now();
+  const { relative, displayed } = markSamples;
+  markSamples = undefined;
+  markMessage = '';
+  if (automaticAlignment?.gyroscope) {
+    state.mark = markDirection(displayed, end);
+  } else {
+    // Separate from the star solution: this is a temporary change of world frame.
+    const alignment = markAlignment(relative, displayed, end);
+    temporaryAlignment = { ...alignment, headingKnown: state.headingKnown,
+      keepRelative: followSource === 'relative' && !!pointing.name };
+    state.mark = alignment.solved.forward;
+    sensor.useGyroscope();
+  }
+  render();
+}
+
+function startMark(relative, displayed) {
+  clearTimeout(markTimer);
+  const time = performance.now();
+  markSamples = {
+    relative: [{ camera: relative, time }],
+    displayed: [{ camera: displayed, time }],
+    screenAngle: sensor.screenAngle,
+  };
+  markMessage = 'Marke: 1 s ruhig halten.';
+  markTimer = setTimeout(finishMark, 1000);
+}
+
+// Record the two streams independently: a quiet sensor need not emit a second event.
+function collectMark(kind, next) {
+  const readings = markSamples[kind];
+  if (sensor.screenAngle !== markSamples.screenAngle || cameraDistance(readings[0].camera, next) > .4) {
+    startMark(sensor.reading('relative'), sensorCamera);
+    return;
+  }
+  readings.push({ camera: next, time: performance.now() });
+}
+
+markButton.addEventListener('click', () => {
+  if (state.mark || markSamples) return clearMark();
+  const relative = sensor.reading('relative');
+  if (!relative || followPhase !== 'active' || !sensorCamera) return;
+  text(markButton, 'Marke entfernen');
+  startMark(relative, camera);
+  render();
+});
+
+function updateMark(live, basis) {
+  if (gridButton.disabled === live) gridButton.disabled = !live;
+  const ready = followPhase === 'active' && !!sensorCamera && sensor.relativeAlpha !== undefined;
+  const disabled = !state.mark && !markSamples && (!live || !ready);
+  if (markButton.disabled !== disabled) markButton.disabled = disabled;
+  if (markHint.hidden !== ready) markHint.hidden = ready;
+  const label = live && state.mark
+    ? 'Abstand zur Marke: ' + angleBetween(state.mark, basis.forward).toFixed(1).replace('.', ',') + '° · Kreisel'
+    : markMessage;
+  if (markNotice.hidden !== !label) markNotice.hidden = !label;
+  text(markNotice, label);
+}
+
+// The folded camera matrix cannot distinguish all Euler branches at vertical.
+// Retain the original beta even if the device stops sending events at rest.
+let relativeBeta;
+function recordBeta(event) {
+  if (event.absolute === true || !Number.isFinite(event.beta)) return;
+  relativeBeta = event.beta;
+  gyroTest?.noteBeta(relativeBeta);
+}
 
 const gyroButton = element('gyro-test');
 const gyroStatus = element('gyro-status');
@@ -758,7 +873,7 @@ gyroButton.addEventListener('click', () => {
     if (followPhase !== 'active' || !camera) return showGyroReady();
     gyroScreen = sensor.screenAngle;
     const absolute = sensor.reading('absolute');
-    gyroTest = createGyroTest({ camera, alpha: sensor.relativeAlpha },
+    gyroTest = createGyroTest({ camera, alpha: sensor.relativeAlpha, beta: relativeBeta },
       absolute && { camera: absolute }, performance.now());
   }
   waitForRest();
@@ -772,6 +887,8 @@ const sensor = createOrientationSensor({
     } else if (kind === 'relative' && gyroButton.disabled && followPhase === 'active') {
       showGyroReady();
     }
+    if (kind === 'relative' && markSamples) collectMark('relative', next);
+    if (kind === 'relative' && markHint.hidden === false && followPhase === 'active') scheduleRender();
     captureSample(kind, next, screenAngle);
     if (kind !== 'relative' || followPhase !== 'waiting') return;
     // Gravity is independent of heading. The map stays under manual control
@@ -787,6 +904,13 @@ const sensor = createOrientationSensor({
     const wasActive = followPhase === 'active';
     if (phase !== 'waiting') waitingAltitude = undefined;
     followPhase = phase;
+    followSource = source;
+    if (phase === 'waiting') window.addEventListener('deviceorientation', recordBeta);
+    if (phase === 'off') {
+      window.removeEventListener('deviceorientation', recordBeta);
+      relativeBeta = undefined;
+      clearMark('Marke entfernt: Zeigemodus aus.');
+    }
     if (phase === 'off') cancelGyroTest();
     if (!gyroTest) showGyroReady();
     window.clearTimeout(sensorNoticeTimeout);
@@ -817,10 +941,15 @@ const sensor = createOrientationSensor({
     if (!pointing.readingAvailable) scheduleRender();
     pointing.record(next, screenAngle);
     sensorCamera = correctedCamera(next);
+    if (markSamples) collectMark('displayed', sensorCamera);
     scheduleFollow();
   },
   onFreshness(fresh) {
-    if (!fresh) cancelGyroTest();
+    if (!fresh) {
+      relativeBeta = undefined;
+      cancelGyroTest();
+      clearMark('Marke entfernt: Sensor neu gestartet.');
+    }
     showGyroReady();
     const notice = element('sensor-status');
     if (!fresh) {

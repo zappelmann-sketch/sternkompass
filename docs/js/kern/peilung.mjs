@@ -49,12 +49,13 @@ export function recognitionLine(date, { count, rms, motion, drift, gyroscope, az
   return rotation ? line + '\n' + rotationLine(rotation) : line;
 }
 
-export function gyroLine(date, { seconds, gyro, compass, screenAngle }) {
+export function gyroLine(date, { seconds, gyro, compass, screenAngle, rawUncertain }) {
   const { angle, axis } = gyro.residual;
   const components = axis ? [axis.x, axis.y, axis.z].map(decimal).join('; ') : '–';
   const comparison = compass
     ? degree(compass.turn) + ', ' + degree(compass.residual.angle) + ' daneben' : '–';
-  return [date.toTimeString().slice(0, 8), seconds + ' s', 'roh ' + degree(gyro.raw),
+  return [date.toTimeString().slice(0, 8), seconds + ' s',
+    rawUncertain ? 'roh unsicher (Handy aufrecht)' : 'roh ' + degree(gyro.raw),
     'App-Lage ' + degree(gyro.turn) + ', Endlage ' + degree(angle) + ' neben Start (Achse ' + components + ')',
     'Kompass ' + comparison, 'Bildschirm ' + screenAngle + '°'].join(' · ');
 }

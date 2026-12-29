@@ -1,3 +1,4 @@
+import { traceGrid } from '../himmel/gradnetz.mjs';
 import { project, vectorFromAngles } from '../himmel/lage.mjs';
 import { projectCamera } from '../himmel/kamera.mjs';
 
@@ -67,12 +68,78 @@ function paintGround(ctx, camera, width, height, mirrored, night) {
   ctx.fill();
 }
 
+function paintGrid(ctx, camera, width, height, state, locate, color) {
+  const [band, scale] = state.scaleBounds ?? [];
+  const left = (scale?.right ?? 0) + 22;
+  const top = (band?.bottom ?? 30) + 12;
+  const labels = [];
+  const horizon = new Path2D();
+  const lines = new Path2D();
+  let labeled;
+  traceGrid(camera, width, height, state.cameraFocal, locate, (line, point, previous) => {
+    const path = line.altitude === 0 ? horizon : lines;
+    if (!previous) path.moveTo(point.x, point.y);
+    else path.lineTo(point.x, point.y);
+    if (!previous || labeled === line) return;
+    const elevation = line.altitude !== undefined;
+    if (!elevation && state.headingKnown === false) return;
+    // Intersect the actual projected segment with the label margin, even at high zoom.
+    const edge = elevation ? left : top;
+    const a = elevation ? previous.x : previous.y, b = elevation ? point.x : point.y;
+    if (a === b || (a - edge) * (b - edge) > 0) return;
+    const t = (edge - a) / (b - a);
+    const x = previous.x + (point.x - previous.x) * t;
+    const y = previous.y + (point.y - previous.y) * t;
+    if (x < 17 || x > width - 18 || y < 14 || y > height - 38 ||
+        (elevation ? y < top + 16 : x < left + 30)) return;
+    if (labels.some(label => Math.abs(label.x - x) < 40 && Math.abs(label.y - y) < 17)) return;
+    labels.push({ x, y, value: (line.altitude ?? line.azimuth) + '°' });
+    labeled = line;
+  });
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle = color;
+  ctx.globalAlpha *= .36;
+  ctx.lineWidth = 1;
+  ctx.stroke(lines);
+  ctx.lineWidth = 1.6;
+  ctx.globalAlpha *= 1.65;
+  ctx.stroke(horizon);
+  ctx.font = '12px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.globalAlpha *= 1.4;
+  for (const label of labels) ctx.fillText(label.value, label.x, label.y);
+  ctx.restore();
+}
+
+function paintMark(ctx, point, color) {
+  if (!point.visible) return;
+  const { x, y } = point;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y, 10, 0, 2 * Math.PI);
+  ctx.moveTo(x - 14, y);
+  ctx.lineTo(x + 14, y);
+  ctx.moveTo(x, y - 14);
+  ctx.lineTo(x, y + 14);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
   const locate = state.cameraFocal
     ? (vector) => projectCamera(vector, camera, width, height, state.mirrored, state.cameraFocal)
     : (vector) => project(vector, camera, width, height, state.mirrored);
   const markerPoints = frame.planets.map((planet) => ({ ...planet, ...locate(planet.vector) }));
-  if (ctx.globalAlpha <= 0 || state.hideSkyObjects) return markerPoints;
+  if (ctx.globalAlpha <= 0) return markerPoints;
+  const grid = state.grid && !state.photoOverlay;
+  if (!state.cameraFocal) paintGround(ctx, camera, width, height, state.mirrored, state.night);
+  const testColor = state.night ? 'hsl(0 100% ' + Math.min(state.light, 50) + '%)' : '#8dd8ee';
+  if (grid) paintGrid(ctx, camera, width, height, state, locate, testColor);
+  if (state.mark && !state.photoOverlay) paintMark(ctx, locate(state.mark), state.night ? testColor : '#ffba52');
+  if (state.hideSkyObjects) return markerPoints;
 
   function path(points) {
     ctx.beginPath();
@@ -86,15 +153,16 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
     ctx.stroke();
   }
 
-  if (!state.cameraFocal) paintGround(ctx, camera, width, height, state.mirrored, state.night);
-  const alpha = ctx.globalAlpha;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = ink;
-  ctx.globalAlpha = alpha * .12;
-  for (const line of [...rings.slice(1), ...hourLines]) path(line);
-  ctx.globalAlpha = alpha * .55;
-  path(rings[0]);
-  ctx.globalAlpha = alpha;
+  if (!grid) {
+    const alpha = ctx.globalAlpha;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = ink;
+    ctx.globalAlpha = alpha * .12;
+    for (const line of [...rings.slice(1), ...hourLines]) path(line);
+    ctx.globalAlpha = alpha * .55;
+    path(rings[0]);
+    ctx.globalAlpha = alpha;
+  }
 
   const sprites = starsForPalette(state.night, state.light);
   const labels = [];

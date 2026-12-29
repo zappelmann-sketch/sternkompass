@@ -82,3 +82,18 @@ test('Gyro session follows recognition lines verbatim, including optional compas
   assert.equal(formatPointingReport(...args, [line, noCompass]),
     formatPointingReport(...args) + '\n\nKreiseltests dieser Sitzung\n' + line + '\n' + noCompass);
 });
+
+test('Only the raw gyro value becomes uncertain above 75° at any time', () => {
+  for (const beta of [-76, 76, 120, -75, 75]) {
+    const run = createGyroTest({ ...pose(10), beta: beta === 120 ? beta : 10 }, undefined, 0);
+    run.finishWindow(1000);
+    run.noteBeta(beta);
+    run.noteBeta(30);
+    run.sample('relative', pose(30), 2000);
+    run.beginEnd(2100);
+    const result = run.finishWindow(3100);
+    const line = gyroLine(new Date(), { ...result, screenAngle: 90 });
+    assert.ok(line.includes(Math.abs(beta) > 75 ? 'roh unsicher (Handy aufrecht)' : 'roh 20,0°'));
+    assert.match(line, /App-Lage 20,0°, Endlage 20,0° neben Start/);
+  }
+});

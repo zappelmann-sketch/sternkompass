@@ -40,6 +40,7 @@ function average(samples, end) {
 // through the quiet interval and weight each reading by its actual duration.
 export function createGyroTest(relative, absolute, time) {
   const latest = { relative, absolute };
+  let rawUncertain = Math.abs(relative.beta) > 75;
   let tracks;
   let startTime;
   let window;
@@ -52,6 +53,9 @@ export function createGyroTest(relative, absolute, time) {
   settle(time);
 
   return {
+    noteBeta(beta) {
+      if (Math.abs(beta) > 75) rawUncertain = true;
+    },
     sample(kind, reading, now) {
       latest[kind] = reading;
       tracks?.[kind]?.add(reading);
@@ -79,6 +83,7 @@ export function createGyroTest(relative, absolute, time) {
       }
       return {
         seconds: Math.round((now - startTime) / 1000),
+        rawUncertain,
         gyro: tracks.relative.finish(gyro),
         compass: tracks.absolute?.finish(compass),
       };

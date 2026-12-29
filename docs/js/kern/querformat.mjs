@@ -135,7 +135,7 @@ export function setupLandscape(element, onInset) {
   toggle.addEventListener('click', () => rail.hidden ? open(current) : close());
   for (const tab of tabs) tab.button.addEventListener('click', () => open(tab, true));
   panel.addEventListener('click', event => {
-    if (event.target.closest('#align, #recognize, #fly, #back, #second-star, #photo-close')) close();
+    if (event.target.closest('#mark, #align, #recognize, #fly, #back, #second-star, #photo-close')) close();
   });
   layout.addEventListener('change', changeLayout);
   if (layout.matches) changeLayout();

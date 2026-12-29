@@ -72,6 +72,7 @@
       <span id="crosshair" aria-hidden="true" hidden></span>
       <span id="pointing-countdown" aria-label="Selbstauslöser läuft" hidden></span>
       <div id="map-notices">
+        <p id="mark-status" hidden></p>
         <p id="camera-status" role="status" hidden></p>
         <p id="camera-aim" role="status" hidden>Ziele auf den echten Stern.</p>
         <p id="pointing-status" role="status" hidden></p>
@@ -192,6 +193,11 @@
           <button type="button" aria-pressed="false" data-utc="2027-01-11T01:15:00Z">B2</button>
           <button type="button" aria-pressed="false" data-utc="2027-01-11T04:30:00Z">B3</button>
         </div>
+        <div id="grid-controls">
+          <button type="button" id="grid" aria-pressed="false">Gradnetz</button>
+          <button type="button" id="mark" aria-describedby="mark-hint" disabled>Marke setzen</button>
+        </div>
+        <p id="mark-hint">Für die Marke braucht die App den Zeigemodus und eine relative Lage vom Kreisel.</p>
         <button id="gyro-test" type="button" disabled aria-describedby="gyro-status">Kreiseltest starten</button>
         <p id="gyro-status" role="status">Für den Kreiseltest den Zeigemodus einschalten.</p>
         <div id="second-test-controls" hidden>
@@ -221,7 +227,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.3</span></footer>
+    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.4</span></footer>
   </main>
 </body>
 </html>

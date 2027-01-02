@@ -68,7 +68,7 @@ function paintGround(ctx, camera, width, height, mirrored, night) {
   ctx.fill();
 }
 
-function paintGrid(ctx, camera, width, height, state, locate, color) {
+function paintGrid(ctx, camera, width, height, state, locate, color, occupied) {
   const [band, scale] = state.scaleBounds ?? [];
   const left = (scale?.right ?? 0) + 22;
   const top = (band?.bottom ?? state.gridTop ?? 50) + 12;
@@ -108,7 +108,11 @@ function paintGrid(ctx, camera, width, height, state, locate, color) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.globalAlpha *= 1.4;
-  for (const label of labels) ctx.fillText(label.value, label.x, label.y);
+  for (const { value, x, y } of labels) {
+    ctx.fillText(value, x, y);
+    const half = ctx.measureText(value).width / 2 + 4;
+    occupied.push({ left: x - half, right: x + half, top: y - 9, bottom: y + 9 });
+  }
   ctx.restore();
 }
 
@@ -137,7 +141,9 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
   const grid = state.grid && !state.photoOverlay;
   if (!state.cameraFocal) paintGround(ctx, camera, width, height, state.mirrored, state.night);
   const testColor = state.night ? 'hsl(0 100% ' + Math.min(state.light, 50) + '%)' : '#8dd8ee';
-  if (grid) paintGrid(ctx, camera, width, height, state, locate, testColor);
+  const occupied = state.photoOverlay ? [] : state.scaleBounds?.slice() ?? [];
+  if (state.guideBounds) occupied.push(state.guideBounds);
+  if (grid) paintGrid(ctx, camera, width, height, state, locate, testColor, occupied);
   if (state.mark && !state.photoOverlay) paintMark(ctx, locate(state.mark), state.night ? testColor : '#ffba52');
   if (state.hideSkyObjects) return markerPoints;
 
@@ -186,7 +192,6 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
   ctx.font = '12px system-ui';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const occupied = state.photoOverlay ? [] : state.scaleBounds?.slice() ?? [];
   const visiblePlanets = markerPoints.filter((point) =>
     (point.altitude >= 0 || point.id === 'jupiter') && inside(point, width, height));
   for (const { x, y } of visiblePlanets) {
@@ -197,6 +202,14 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
     if (!textWidths.has(name)) textWidths.set(name, ctx.measureText(name).width);
     const textWidth = textWidths.get(name);
     const slots = [[x + offset, y - 5], [x - textWidth - offset, y - 5], [x + offset, y + 17]];
+    const guide = state.guideBounds;
+    if (grid) slots.push([x - textWidth / 2, y + 22]);
+    // If the guide covers the point itself, try its edges as well.
+    if (guide && x >= guide.left - offset && x <= guide.right + offset && y >= guide.top && y <= guide.bottom) {
+      if (y > guide.bottom - 12) slots.push([x + offset, guide.bottom + 13]);
+      slots.push([Math.max(x + offset, guide.right + 3), y - 5],
+        [Math.min(x - offset, guide.left - 3) - textWidth, y - 5]);
+    }
     const last = labelSlots.get(name) ?? 0;
     for (let shift = 0; shift < slots.length; shift++) {
       const slot = (last + shift) % slots.length;

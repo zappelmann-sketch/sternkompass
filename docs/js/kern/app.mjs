@@ -572,7 +572,7 @@ function renderGuide(active, point, vector, covered = false) {
   const verticalScale = vertical === 0 ? Infinity : verticalRoom / Math.abs(vertical);
   const scale = Math.min(horizontalScale, verticalScale);
   let guideX = width / 2 + horizontal * scale;
-  const guideY = centerY + vertical * scale;
+  let guideY = centerY + vertical * scale;
   if (pointing.testing && Math.abs(guideX - width / 2) < halfWidth + 19 &&
       Math.abs(guideY - height / 2) < halfHeight + 19) {
     // Keep the bearing arrow but move its box to a free side of the crosshair.
@@ -584,10 +584,27 @@ function renderGuide(active, point, vector, covered = false) {
       guideY - halfHeight < height / 2 + countdown.offsetHeight / 2 + 4) {
     guideX = width - halfWidth - guideMargin;
   }
+  // The confirmation can grow with the photo number, time format and font size.
+  if (!snapshotHint.hidden) {
+    const left = snapshotHint.offsetLeft, y = snapshotHint.offsetTop;
+    const beside = left + snapshotHint.offsetWidth + 5 + halfWidth;
+    const below = y + snapshotHint.offsetHeight + 5 + halfHeight;
+    if (guideX + halfWidth > left && guideX < beside && guideY + halfHeight > y && guideY < below) {
+      if (beside <= width - halfWidth - guideMargin && (below > bottom || beside - guideX < below - guideY)) {
+        guideX = beside;
+      } else {
+        guideY = below;
+      }
+    }
+  }
   guide.style.left = guideX + 'px';
   guide.style.top = guideY + 'px';
   element('guide-arrow').style.transform = 'rotate(' + (Math.atan2(horizontal, -vertical) * 180 / Math.PI) + 'deg)';
   text(element('guide-distance'), Math.round(Math.acos(Math.max(-1, Math.min(1, component(camera.forward)))) * 180 / Math.PI) + '°');
+  return {
+    left: guideX - halfWidth - 2, right: guideX + halfWidth + 2,
+    top: guideY - halfHeight - 2, bottom: guideY + halfHeight + 2,
+  };
 }
 
 function render() {
@@ -630,25 +647,9 @@ function render() {
     if (side) altitudeScale.dataset.markNear = side;
     else delete altitudeScale.dataset.markNear;
   }
-  const chartState = cameraOn || recognizedObjects ? { ...state, cameraFocal, hideSkyObjects: aiming || onlyCamera,
-    mirrored: frozenSky?.mirrored ?? state.mirrored, photoOverlay: !!frozenSky, recognizedObjects } : state;
+  const mirrored = frozenSky?.mirrored ?? state.mirrored;
   pointing.render(sky && !moving, !!frozenSky);
   element('camera-aim').hidden = !aiming;
-  const point = paint(canvas, chartState, system, basis, progress, globe, frozenSky?.frame ?? skyFrame);
-  for (const marker of point.markers) {
-    const button = markerButtons.get(marker.id);
-    const onScreen = marker.visible && marker.x >= 0 && marker.x <= canvas.clientWidth &&
-      marker.y >= 0 && marker.y <= canvas.clientHeight;
-    button.hidden = !sky || moving || aiming || onlyCamera || !!frozenSky || !onScreen ||
-      (marker.altitude < 0 && marker.id !== 'jupiter');
-    if (!button.hidden) {
-      button.style.left = marker.x + 'px';
-      button.style.top = marker.y + 'px';
-      if (marker.id !== 'jupiter') button.style.setProperty('--planet-color', marker.color);
-    }
-    const selected = String(state.selected === marker.id);
-    if (button.getAttribute('aria-pressed') !== selected) button.setAttribute('aria-pressed', selected);
-  }
   element('pointing-slot').hidden = !sky;
   element('center').toggleAttribute('data-following', following);
   followButton.disabled = moving || (!sky && followPhase === 'off');
@@ -657,7 +658,6 @@ function render() {
   element('back').hidden = sky;
   element('jupiter-zoom').hidden = sky || moving;
   zoomOut.disabled = state.zoom === 1;
-  element('map-era').hidden = sky || moving || !point.textured;
   element('apply-update').disabled = moving || applyingUpdate;
   zoomIn.disabled = state.zoom === MAX_ZOOM;
   zoomReset.disabled = state.zoom === 1;
@@ -691,8 +691,8 @@ function render() {
       .filter(Boolean).join(' · '));
   if (!element('status').textContent) element('status').hidden = true;
   const guideVector = other?.vector ?? vectorFromAngles(system.azimuth, system.altitude);
-  const guidePoint = !other ? point : cameraOn
-    ? projectCamera(guideVector, basis, width, height, chartState.mirrored, cameraFocal)
+  const guidePoint = cameraOn
+    ? projectCamera(guideVector, basis, width, height, mirrored, cameraFocal)
     : project(guideVector, basis, width, height, state.mirrored);
   const ring = element('second-ring');
   let showRing = false;
@@ -710,10 +710,29 @@ function render() {
     }
   }
   ring.hidden = !showRing;
-  renderGuide(following && state.headingKnown && sky && !moving && !aiming && !frozenSky &&
+  const guideBounds = renderGuide(following && state.headingKnown && sky && !moving && !aiming && !frozenSky &&
     (!onlyCamera || !!other) && !pointing.aligning &&
     (!pointing.testing || !!other), guidePoint, guideVector,
     !!other && ring.hidden);
+  // Lay out the guide before the labels, using the same frame and projection.
+  const chartState = cameraOn || guideBounds ? { ...state, cameraFocal, guideBounds,
+    hideSkyObjects: aiming || onlyCamera, mirrored, photoOverlay: !!frozenSky, recognizedObjects } : state;
+  const point = paint(canvas, chartState, system, basis, progress, globe, frozenSky?.frame ?? skyFrame);
+  for (const marker of point.markers) {
+    const button = markerButtons.get(marker.id);
+    const onScreen = marker.visible && marker.x >= 0 && marker.x <= canvas.clientWidth &&
+      marker.y >= 0 && marker.y <= canvas.clientHeight;
+    button.hidden = !sky || moving || aiming || onlyCamera || !!frozenSky || !onScreen ||
+      (marker.altitude < 0 && marker.id !== 'jupiter');
+    if (!button.hidden) {
+      button.style.left = marker.x + 'px';
+      button.style.top = marker.y + 'px';
+      if (marker.id !== 'jupiter') button.style.setProperty('--planet-color', marker.color);
+    }
+    const selected = String(state.selected === marker.id);
+    if (button.getAttribute('aria-pressed') !== selected) button.setAttribute('aria-pressed', selected);
+  }
+  element('map-era').hidden = sky || moving || !point.textured;
   const clock = element('clock');
   if (clock.dateTime !== state.utc) {
     clock.dateTime = state.utc;
@@ -1536,7 +1555,11 @@ function cameraNotice(message, duration = 4000) {
   clearTimeout(noticeTimer);
   snapshotHint.textContent = message;
   snapshotHint.hidden = false;
-  noticeTimer = setTimeout(() => { snapshotHint.hidden = true; }, duration);
+  if (!guide.hidden) render();
+  noticeTimer = setTimeout(() => {
+    snapshotHint.hidden = true;
+    if (!guide.hidden) render();
+  }, duration);
 }
 
 function showShutter(enabled) {

@@ -40,7 +40,7 @@
       <label>Nacht-Helligkeit <input id="brightness" type="range" min="0" max="100" value="25"></label>
       <span id="night-hint" hidden>Stelle auch die Systemhelligkeit herunter.</span>
     </p>
-    <div id="map" aria-label="Interaktive Himmelskarte">
+    <div id="map" role="group">
       <canvas id="sky-image" aria-hidden="true"></canvas>
       <canvas id="camera-image" aria-hidden="true" hidden></canvas>
       <canvas id="camera-fallback" aria-hidden="true" hidden></canvas>
@@ -58,10 +58,10 @@
       </button>
       <span id="snapshot-hint" role="status" hidden></span>
       <div id="map-top">
-        <p id="direction"></p>
+        <p id="direction" role="status" aria-live="off"></p>
         <div id="compass-band" class="map-scale" hidden>
           <div class="scale-window" aria-hidden="true"><div id="compass-strip"></div></div>
-          <span id="compass-value" aria-label="Blickrichtung"></span>
+          <span id="compass-value" role="status" aria-live="off"></span>
         </div>
         <section id="align-panel" aria-label="Objekt zum Ausrichten wählen" hidden>
           <div class="align-caption">
@@ -73,13 +73,13 @@
       </div>
       <div id="altitude-scale" class="map-scale" hidden>
         <div class="scale-window" aria-hidden="true"><div id="altitude-strip"></div></div>
-        <span id="altitude-value" aria-label="Höhe über dem Horizont"></span>
+        <span id="altitude-value" role="status" aria-live="off"></span>
       </div>
       <span id="second-ring" aria-hidden="true" hidden></span>
       <span id="crosshair" aria-hidden="true" hidden></span>
       <span id="pointing-countdown" aria-label="Selbstauslöser läuft" hidden></span>
       <div id="map-notices">
-        <p id="mark-status" hidden></p>
+        <p id="mark-status" role="status" aria-live="off" hidden></p>
         <p id="camera-status" role="status" hidden></p>
         <p id="camera-aim" role="status" hidden>Ziele auf den echten Stern.</p>
         <p id="pointing-status" role="status" hidden></p>
@@ -243,7 +243,7 @@
         <a href="https://www.jpl.nasa.gov/jpl-image-use-policy/">JPL-Nutzungsbedingungen</a>
       </p>
     </details>
-    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.5</span></footer>
+    <footer id="app-footer"><span id="site-label">Sternwarte Bochum (Referenzort)</span> · <time id="clock"></time> · Version <span id="app-version">0.5.6</span></footer>
   </main>
 </body>
 </html>

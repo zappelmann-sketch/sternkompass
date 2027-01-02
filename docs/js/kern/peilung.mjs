@@ -1,4 +1,5 @@
 import { alignCamera, alignmentObjects, angleBetween, applyAlignment, classifyMeasurement, secondStars, suggestFirstStar } from '../himmel/ausrichten.mjs';
+import { FRESH_MS } from '../himmel/aufnahme.mjs';
 import { anglesFromVector, meanCamera } from '../himmel/lage.mjs';
 import { directionName, wrapAzimuth } from '../himmel/skalen.mjs';
 
@@ -36,15 +37,24 @@ function rotationLine({ stars, gyro, axisAngle, ratio, centerError }) {
     ' · Fehler Bildmitte ' + angleLabel(centerError);
 }
 
-function captureLine({ relative, absolute, video, tail }) {
+function captureLine({ relative, absolute, video, tail, wait, rates, beforeWait, motionCount }) {
   const seconds = value => Number.isFinite(value) ? decimal(value) + ' s' : '–';
   const angle = value => Number.isFinite(value) ? degree(value) : '–';
   const source = values => 'Alter ' + seconds(values.age) + ', ' + values.count + ' neu, max. ' + angle(values.max);
   const after = tail ? seconds(tail.delay) + ', Drehung ' + angle(tail.angle) +
     ', Bildmitte ' + angle(tail.center) : '–';
+  const events = n => n + (n === 1 ? ' Ereignis' : ' Ereignisse');
+  const rotation = data => events(data.count) + ', Drehweg ' + decimal(data.angle) +
+    '°, Integral ' + decimal(data.integral ?? data.filtered) + '°';
+  const details = [
+    wait != null && 'Wartezeit auf frischen Kreiselwert ' + seconds(wait),
+    beforeWait && 'devicemotion vor dem Warten: ' + rotation(beforeWait),
+    rates && 'devicemotion seit letztem Kreiselwert: ' + rotation(rates),
+    motionCount != null && 'devicemotion in der Belichtung: ' + events(motionCount),
+  ].filter(Boolean);
   return '  Aufnahme: Relativ ' + source(relative) + ' · Absolut ' + source(absolute) +
     ' · Video ' + video.count + ' Bilder, erstes ' + seconds(video.first) + ', letztes ' + seconds(video.last) +
-    ', verschieden ' + (video.distinct ?? '–') + ' · Nachlauf ' + after;
+    ', verschieden ' + (video.distinct ?? '–') + ' · Nachlauf ' + after + (details.length ? '\n  ' + details.join(' · ') : '');
 }
 
 export function recognitionLine(date, { count, rms, motion, drift, gyroscope, azimuth, altitude, rotation, capture }) {
@@ -156,7 +166,7 @@ function keyOf(object) {
   return object.id ?? 'hip-' + object.hip;
 }
 
-export function createPointing({ element, version, journal, onChange, onCalibration, isSky, cameraActive }) {
+export function createPointing({ element, referenceGate, version, journal, onChange, onCalibration, isSky, cameraActive }) {
   const map = element('map');
   const alignButton = element('align');
   const panel = element('align-panel');
@@ -198,6 +208,7 @@ export function createPointing({ element, version, journal, onChange, onCalibrat
   let resultText = '';
   let lastShownSecond;
   let countdown;
+  let cancelReference;
   let readingGeneration = 0;
   let revealSecond = false;
 
@@ -224,11 +235,12 @@ export function createPointing({ element, version, journal, onChange, onCalibrat
     const weighted = [];
     for (let i = 0; i < samples.length; i++) {
       const current = samples[i];
+      if (open && source === 'relative' && time - current.time > FRESH_MS) continue;
       const duration = Math.min(time, samples[i+1]?.time ?? time) - Math.max(start, current.time);
       if (duration > 0) weighted.push({ camera: current.camera, weight: duration });
     }
     const camera = weighted.length ? meanCamera(weighted) : last.camera;
-    return { camera, screenAngle: last.screenAngle, frame: skyFrame, source,
+    return { camera, screenAngle: last.screenAngle, frame: skyFrame, source, sampledAt: last.time,
       generation: readingGeneration, withCamera: cameraActive(),
       utc: new Date(Date.now() - (now - time)).toISOString() };
   }
@@ -257,6 +269,11 @@ export function createPointing({ element, version, journal, onChange, onCalibrat
     });
   }
   function cancelCountdown() {
+    if (cancelReference) {
+      cancelReference();
+      cancelReference = undefined;
+      message('');
+    }
     if (!countdown) return;
     window.clearTimeout(countdown.timeout);
     countdown = undefined;
@@ -515,6 +532,16 @@ export function createPointing({ element, version, journal, onChange, onCalibrat
 
   function alignReading(reading) {
     if (!open || !source) return;
+    if (source !== 'relative') return setAlignment(reading);
+    cancelReference = referenceGate.request(wait => {
+      cancelReference = undefined;
+      // Waiting invalidates the pre-tap window. Use only the quiet interval.
+      const current = wait == null ? reading : capture(undefined, 300);
+      if (current && isSky() && open) setAlignment(current);
+    }, message, performance.now() - reading.sampledAt > FRESH_MS);
+  }
+
+  function setAlignment(reading) {
     const star = lookup(reading.frame, selectedKey);
     if (!star) return;
     const correction = alignCamera(reading.camera, star.vector);

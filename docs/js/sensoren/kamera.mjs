@@ -1,3 +1,4 @@
+import { nightStack } from '../kern/nachtfoto.mjs';
 import { cameraCrop } from '../himmel/kamera.mjs';
 
 const VIDEO_SAMPLE = `
@@ -247,7 +248,7 @@ function size(canvas, width, height) {
   return false;
 }
 
-export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
+export function createCameraFeed({ surface, fallback, onChange, onPhoto, onInventory }) {
   // Only painted canvases are displayed. The source video never enters the DOM.
   const video = document.createElement('video');
   video.muted = true;
@@ -269,12 +270,32 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
   let mapDuration = 0;
   let mapFrames = 0;
   let exposure;
+  let snapshot;
   let lightCapture;
   let photo;
   let message = '';
   let view = { width: 1, height: 1, ratio: 1, zoom: 1 };
   let requestedWidth = 1920;
   let applyingConstraints = false;
+
+  let inputs;
+  function describeTrack() {
+    const track = stream?.getVideoTracks()[0];
+    if (!track) return;
+    let settings, limits;
+    try { settings = track.getSettings?.(); } catch {}
+    try { limits = track.getCapabilities?.(); } catch {}
+    onInventory?.(inputs, limits ?? {}, settings ?? {});
+  }
+
+  async function inventory(attempt) {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (attempt !== revision) return;
+      inputs = devices.filter(device => device.kind === 'videoinput');
+    } catch { /* The active track may still expose its capabilities. */ }
+    if (attempt === revision) describeTrack();
+  }
 
   async function updateTrackConstraints() {
     const idealWidth = view.zoom < 2 ? 1920 : constrained ? 2560 : 4096;
@@ -292,6 +313,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
     } finally {
       if (attempt === revision) {
         applyingConstraints = false;
+        describeTrack();
         void updateTrackConstraints();
       }
     }
@@ -334,7 +356,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
     cancelLightCapture();
     exposure = photo = undefined;
     stream?.getTracks().forEach((track) => track.stop());
-    stream = undefined;
+    stream = inputs = snapshot = undefined;
     video.pause();
     video.srcObject = null;
     if (notify) onChange();
@@ -412,6 +434,37 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
     capture.onFrame?.(now, metadata);
   }
 
+  // Sample the raw crop during the last part of the one-second shutter delay.
+  // Never read back a dimmed or discarded WebGL display buffer for this photo.
+  function addNightFrame(now) {
+    if (!snapshot || now < snapshot.next) return;
+    if (snapshot.view !== view || snapshot.width !== width || snapshot.height !== height) {
+      const crop = cameraCrop(width, height, view.width, view.height, view.zoom);
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1920 / Math.max(crop.width, crop.height));
+      size(canvas, Math.max(1, Math.round(crop.width * scale)), Math.max(1, Math.round(crop.height * scale)));
+      snapshot = { view, width, height, crop, canvas, last: -1,
+        ctx: canvas.getContext('2d', { willReadFrequently: true }), stack: nightStack(canvas.width, canvas.height) };
+    }
+    const { ctx, canvas, crop, stack } = snapshot;
+    if (snapshot.last === lastFrame && !photo) return;
+    ctx.drawImage(photo ?? video, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
+    stack.add(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+    snapshot.last = lastFrame;
+    snapshot.next = now + 100;
+  }
+
+  function copyNightFrame(context, w, h) {
+    snapshot ??= {};
+    addNightFrame(Infinity);
+    const { canvas, ctx, stack } = snapshot;
+    const pixels = ctx.createImageData(canvas.width, canvas.height);
+    stack.compose(pixels.data);
+    ctx.putImageData(pixels, 0, 0);
+    context.drawImage(canvas, 0, 0, w, h);
+    return stack.count;
+  }
+
   function pump(attempt, frame, metadata) {
     if (attempt !== revision || !stream) return;
     frameId = undefined;
@@ -427,6 +480,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
       }
       addExposureFrame();
       addLightFrame(now, metadata);
+      if (snapshot && gain >= 0) addNightFrame(now);
       if (!live || changed) {
         pending = false;
         live = true;
@@ -460,6 +514,7 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
         return;
       }
       stream = next;
+      void inventory(attempt);
       for (const track of stream.getTracks()) {
         track.addEventListener('ended', () => {
           if (revision === attempt) stop('Kamera wurde beendet.');
@@ -517,6 +572,9 @@ export function createCameraFeed({ surface, fallback, onChange, onPhoto }) {
 
   return {
     start, stop, setPalette, setView, takePhoto, noteMapFrame, captureLight, cancelLightCapture,
+    beginSnapshot() { snapshot = { next: performance.now() + 350 }; },
+    endSnapshot() { snapshot = undefined; },
+    copyNightFrame,
     // Redraw the uploaded frame before the browser discards the WebGL buffer.
     copyPreview(context, width, height) {
       if (!live) return;

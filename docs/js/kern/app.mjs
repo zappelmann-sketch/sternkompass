@@ -3,7 +3,7 @@ import { createMapScales } from '../grafik/skalen.mjs';
 import { BOCHUM, jupiterAt } from '../himmel/jupiter.mjs';
 import { anglesFromVector, cameraDistance, cameraFromAngles, interpolateCamera, meanCamera, northOffset, project, smoothCamera, vectorFromAngles } from '../himmel/lage.mjs';
 import { markAlignment, markDirection } from '../himmel/gradnetz.mjs';
-import { createCaptureMonitor } from '../himmel/aufnahme.mjs';
+import { createCaptureMonitor, createReferenceGate } from '../himmel/aufnahme.mjs';
 import { createGyroTest } from '../himmel/kreiseltest.mjs';
 import { createOrientationSensor } from '../sensoren/ausrichtung.mjs';
 import { createCameraFeed } from '../sensoren/kamera.mjs';
@@ -17,7 +17,7 @@ import { paintStarChart } from '../grafik/sternkarte.mjs';
 import { createGlobeRenderer } from '../grafik/globus.mjs';
 import { setupUpdates, setupWakeLock } from './plattform.mjs';
 
-import { createJournal, fileNames, viewLabel } from './testbericht.mjs';
+import { cameraLines, createJournal, fileNames, viewLabel } from './testbericht.mjs';
 import { openPhotoArchive } from './fotoarchiv.mjs';
 import { checksum, storedZip } from './zip.mjs';
 
@@ -104,7 +104,8 @@ let lastTap = -Infinity;
 let hintShown = state.night;
 let frozenSky;
 let cameraZoom = 1;
-const monitor = createCaptureMonitor();
+const monitor = createCaptureMonitor(journal.ratePair);
+const referenceGate = createReferenceGate({ motionFresh: monitor.motionFresh });
 let recognition;
 let automaticAlignment;
 let temporaryAlignment;
@@ -126,6 +127,9 @@ const cameraMix = element('camera-mix');
 let cameraLogged = false;
 const cameraFeed = createCameraFeed({
   surface: element('camera-image'), fallback: element('camera-fallback'),
+  onInventory(inputs, limits, settings) {
+    journal.setCameras(cameraLines(inputs, limits, settings));
+  },
   onChange() {
     if (!cameraFeed.active && !cameraFeed.pending && cameraFeed.message) logEvent('Kamera: ' + cameraFeed.message);
     if (cameraFeed.active !== cameraLogged) {
@@ -148,7 +152,10 @@ const cameraFeed = createCameraFeed({
 });
 
 function finishRecognition(message = '', result = {}) {
-  if (recognition) {
+  if (recognition?.waiting) {
+    recognition.cancel?.();
+    logEvent('Erkennen: Warten abgebrochen');
+  } else if (recognition) {
     // A cancelled or moving exposure may end before solveCapture has a mean pose.
     result.capture = recognition.diagnostics ?? monitor.end(performance.now());
     const refresh = pointing.recordRecognition(result, camera, !!result.count || state.headingKnown, recognition.capturedAt);
@@ -187,7 +194,7 @@ function resetRecognition(message = '') {
 }
 
 function captureSample(kind, next, screenAngle) {
-  if (!recognition || recognition.worker) return;
+  if (!recognition || recognition.waiting || recognition.worker) return;
   const samples = recognition[kind];
   if (screenAngle !== recognition.screenAngle ||
       (samples.length && cameraDistance(samples[0].camera, next) > .4)) {
@@ -293,6 +300,21 @@ element('recognize').addEventListener('click', () => {
   }
   if (!cameraFeed.active || followPhase !== 'active' || frozenSky || cameraFeed.exposing) return;
   finishRecognition();
+  requestRecognition();
+});
+
+function requestRecognition() {
+  const request = { waiting: true };
+  recognition = request;
+  if (!sensor.reading('relative')) return beginRecognition();
+  const before = monitor.motionSummary();
+  request.cancel = referenceGate.request(wait => beginRecognition(wait, wait == null ? undefined : before), message => {
+    recognitionMessage = message;
+    render();
+  });
+}
+
+function beginRecognition(wait, beforeWait) {
   const job = {
     screenAngle: sensor.screenAngle, site: state.site, field: cameraField,
     absolute: [], relative: [],
@@ -301,8 +323,14 @@ element('recognize').addEventListener('click', () => {
       ...skyFrame.planets.map(object => ({ ...object, key: object.id, kind: 'planet', magnitude: -1 })),
     ].filter(object => object.altitude > 0),
   };
-  if (!cameraFeed.captureLight(image => solveCapture(job, image), monitor.frame)) return;
+  // Preparing the catalogue can use up the last milliseconds of freshness.
   const start = performance.now();
+  if (sensor.relativeAlpha !== undefined && !referenceGate.isFresh(start)) return requestRecognition();
+  if (!cameraFeed.captureLight(image => solveCapture(job, image), monitor.frame)) {
+    finishRecognition(NO_RECOGNITION);
+    render();
+    return;
+  }
   recognition = job;
   logEvent('Erkennen gestartet');
   for (const kind of ['absolute', 'relative']) {
@@ -312,10 +340,10 @@ element('recognize').addEventListener('click', () => {
   monitor.begin(start, {
     relative: job.relative[0]?.camera,
     absolute: job.absolute[0]?.camera,
-  });
+  }, wait, beforeWait);
   recognitionMessage = 'Sterne werden gesucht. Handy ruhig halten.';
   render();
-});
+}
 element('recognition-reset').addEventListener('click', () => resetRecognition());
 function dismissRecognitionNotice(event) {
   if (event.target.closest('#menu-toggle, #menu-rail')) return;
@@ -587,6 +615,21 @@ function render() {
   const gravityOnly = followPhase === 'waiting' && waitingAltitude !== undefined;
   state.scaleBounds = updateScales(showScales, azimuth, gravityOnly ? waitingAltitude : altitude,
     state.headingKnown, gravityOnly || (following && !!sensorCamera));
+  if (state.grid && !showScales) {
+    const top = element('map-top');
+    state.gridTop = Math.max(50, top.offsetTop + top.offsetHeight);
+    state.gridRight = guideMargin;
+  }
+  const altitudeScale = element('altitude-scale');
+  const mark = state.mark && showScales && (cameraOn
+    ? projectCamera(state.mark, basis, width, height, state.mirrored, cameraFocal)
+    : project(state.mark, basis, width, height, state.mirrored));
+  const near = mark?.visible && mark.x >= -14 && mark.x < 112 && Math.abs(mark.y - height / 2) <= 29;
+  const side = near ? (mark.y < height / 2 ? 'above' : 'below') : undefined;
+  if (altitudeScale.dataset.markNear !== side) {
+    if (side) altitudeScale.dataset.markNear = side;
+    else delete altitudeScale.dataset.markNear;
+  }
   const chartState = cameraOn || recognizedObjects ? { ...state, cameraFocal, hideSkyObjects: aiming || onlyCamera,
     mirrored: frozenSky?.mirrored ?? state.mirrored, photoOverlay: !!frozenSky, recognizedObjects } : state;
   pointing.render(sky && !moving, !!frozenSky);
@@ -738,13 +781,14 @@ function followCamera(now) {
 }
 
 pointing = createPointing({
-  element, version: element('app-version').textContent, journal, onChange: render,
+  element, version: element('app-version').textContent, referenceGate, journal, onChange: render,
   isSky: () => !moving && state.view === 'sky' && !frozenSky,
   cameraActive: () => cameraFeed.active && cameraMix.valueAsNumber > 0,
   onCalibration(aim) {
     remember({ aligned: aim ? 'star' : false });
     if (aim) {
       logEvent('Am Stern ausgerichtet · ' + sensorLabel(followSource));
+      if (temporaryAlignment) temporaryAlignment.keepRelative = true;
       clearMark();
       automaticAlignment = undefined;
       finishRecognition();
@@ -763,6 +807,7 @@ const markButton = element('mark');
 const markNotice = element('mark-status');
 const markHint = element('mark-hint');
 let markSamples;
+let cancelMarkWait;
 let markTimer;
 let markMessage = '';
 
@@ -774,7 +819,9 @@ gridButton.addEventListener('click', () => {
 });
 
 function clearMark(message = '') {
-  if (!state.mark && !markSamples) return;
+  if (!state.mark && !markSamples && !cancelMarkWait) return;
+  cancelMarkWait?.();
+  cancelMarkWait = undefined;
   if (state.mark) logEvent('Marke entfernt · ' + viewLabel(snapshotData()));
   remember({ marked: false });
   clearTimeout(markTimer);
@@ -831,18 +878,32 @@ function startMark(relative, displayed) {
 function collectMark(kind, next) {
   const readings = markSamples[kind];
   if (sensor.screenAngle !== markSamples.screenAngle || cameraDistance(readings[0].camera, next) > .4) {
-    startMark(sensor.reading('relative'), sensorCamera);
+    // A change on the compass alone must not restart with an old gyro value.
+    requestMark();
     return;
   }
   readings.push({ camera: next, time: performance.now() });
 }
 
+function requestMark() {
+  clearTimeout(markTimer);
+  markSamples = undefined;
+  cancelMarkWait = referenceGate.request(wait => {
+    cancelMarkWait = undefined;
+    startMark(sensor.reading('relative'), wait === undefined ? sensorCamera : correctedCamera(rawSensorCamera));
+    scheduleRender();
+  }, message => {
+    markMessage = message;
+    scheduleRender();
+  });
+}
+
 markButton.addEventListener('click', () => {
-  if (state.mark || markSamples) return clearMark();
+  if (state.mark || markSamples || cancelMarkWait) return clearMark();
   const relative = sensor.reading('relative');
   if (!relative || followPhase !== 'active' || !sensorCamera) return;
   text(markButton, 'Marke entfernen');
-  startMark(relative, camera);
+  requestMark();
   render();
 });
 
@@ -856,6 +917,8 @@ function updateMark(live, basis) {
     ? 'Abstand zur Marke: ' + angleBetween(state.mark, basis.forward).toFixed(1).replace('.', ',') + '° · Kreisel'
     : markMessage;
   if (markNotice.hidden !== !label) markNotice.hidden = !label;
+  const liveMode = state.mark ? 'off' : 'polite';
+  if (markNotice.getAttribute('aria-live') !== liveMode) markNotice.setAttribute('aria-live', liveMode);
   text(markNotice, label);
 }
 
@@ -935,8 +998,18 @@ gyroButton.addEventListener('click', () => {
 });
 
 const sensor = createOrientationSensor({
+  onMotion(rate, time) {
+    const exposureMoved = monitor.motion(rate, time);
+    if (markSamples && monitor.motionFresh(time) === false) requestMark();
+    if (exposureMoved && recognition && !recognition.waiting && !recognition.worker) {
+      finishRecognition('Zu viel Bewegung. Handy auflegen oder Stativ nehmen.', { motion: true });
+      render();
+    }
+  },
   onSample(kind, next, screenAngle, alpha) {
-    monitor.sample(kind, next, performance.now());
+    const time = performance.now();
+    monitor.sample(kind, next, time, screenAngle);
+    if (kind === 'relative') referenceGate.sample(next, time);
     if (gyroTest) {
       if (screenAngle !== gyroScreen) cancelGyroTest();
       else if (gyroTest.sample(kind, { camera: next, alpha }, performance.now())) waitForRest();
@@ -970,6 +1043,7 @@ const sensor = createOrientationSensor({
       relativeBeta = undefined;
       clearMark('Marke entfernt: Zeigemodus aus.');
       remember({ aligned: false });
+      referenceGate.invalidate();
       monitor.invalidate();
       cancelGyroTest();
     }
@@ -1010,6 +1084,7 @@ const sensor = createOrientationSensor({
   onFreshness(fresh) {
     if (!fresh) {
       discardReference();
+      referenceGate.invalidate();
       monitor.invalidate();
       relativeBeta = undefined;
       cancelGyroTest();
@@ -1048,6 +1123,7 @@ function fly(toJupiter) {
   stopFollowingFrames();
   const start = camera;
   if (toJupiter) {
+    if (cancelMarkWait || markSamples) clearMark();
     finishRecognition();
     if (cameraLogged) logEvent('Kamera aus');
     cameraLogged = false;
@@ -1093,7 +1169,7 @@ map.addEventListener('pointerdown', (event) => {
   if (event.target.closest('#snapshot')) return;
   if (followPhase === 'off') hideSensorNotice();
   if (cameraFeed.active && !frozenSky && event.pointerType === 'touch' &&
-      !event.target.closest('#map-top, #map-notices')) {
+      !event.target.closest('#align-panel, .pointing-buttons')) {
     touchPoints.set(event.pointerId, [event.clientX, event.clientY]);
     if (touchPoints.size === 2) {
       for (const id of touchPoints.keys()) map.setPointerCapture(id);
@@ -1355,8 +1431,10 @@ function composeSnapshot(date, shot) {
   const image = document.createElement('canvas');
   const width = canvas.clientWidth, height = canvas.clientHeight;
   const scale = canvas.width / width;
+  const comparison = state.night && cameraFeed.active && shot.mix > 0;
   const labels = ['Sternkompass ' + element('app-version').textContent + ' · ' + date.toLocaleString('de-DE'),
     viewLabel(shot) + ' · ' + shot.source,
+    ...(comparison ? ['Kamera: Lichtpunkte · Karte: Kreise'] : []),
     ...['compass-value', 'altitude-value', 'direction', 'mark-status', 'camera-status', 'sensor-status',
       'pointing-status', 'status'].map(element).filter(node => node?.getClientRects().length)
       .map(node => node.textContent.trim()).filter(Boolean)];
@@ -1383,11 +1461,27 @@ function composeSnapshot(date, shot) {
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
     }
-    cameraFeed.copyPreview(ctx, canvas.width, canvas.height);
+    if (comparison) shot.frames = cameraFeed.copyNightFrame(ctx, canvas.width, canvas.height);
+    else cameraFeed.copyPreview(ctx, canvas.width, canvas.height);
     ctx.restore();
   }
   ctx.globalAlpha = Number(canvas.style.opacity || 1);
-  ctx.drawImage(canvas, 0, 0);
+  if (comparison) {
+    const cameraFocal = cameraFocalLength(cameraFeed.width, cameraFeed.height, width, height, shot.field, shot.zoom);
+    const recognizedObjects = automaticAlignment?.matches.map(({ catalogIndex, id }) =>
+      id ? skyFrame.planets.find(object => object.id === id) : skyFrame.stars[catalogIndex]).filter(Boolean);
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.clip();
+    paintStarChart(ctx, frozenSky?.frame ?? skyFrame, frozenSky?.camera ?? camera, width, height, {
+      ...state, comparison, cameraFocal, recognizedObjects, photoOverlay: !!frozenSky,
+      mirrored: frozenSky?.mirrored ?? state.mirrored,
+      hideSkyObjects: !element('camera-aim').hidden || shot.mix === 100,
+    }, '#ea0000');
+    ctx.restore();
+  } else ctx.drawImage(canvas, 0, 0);
   ctx.globalAlpha = 1;
   ctx.scale(scale, scale);
   ctx.strokeStyle = ctx.fillStyle = getComputedStyle(shutter).color;
@@ -1491,21 +1585,26 @@ shutter.addEventListener('click', event => {
   if (shutter.disabled || document.hidden) return;
   busyArchive(true);
   cameraNotice('Foto in 1 s …', 1000);
+  if (state.night && cameraFeed.active && !frozenSky && cameraMix.valueAsNumber) cameraFeed.beginSnapshot();
   setTimeout(async () => {
     try {
       if (document.hidden) return;
       const date = new Date();
       const shot = snapshotData();
       const image = composeSnapshot(date, shot);
-      const blob = await new Promise(resolve => image.toBlob(resolve, 'image/jpeg', .9));
+      const jpeg = quality => new Promise(resolve => image.toBlob(resolve, 'image/jpeg', quality));
+      let blob = await jpeg(.9);
+      if (blob?.size > 1350000) blob = await jpeg(.75);
       if (!blob) throw Error();
       const entries = await album.add(date, shot, blob);
       showPhotos(entries);
+      journal.event('Foto ' + entries.length + ' gespeichert', date);
       cameraNotice('Foto ' + entries.length + ' gespeichert · ' + date.toTimeString().slice(0, 8), 3000);
     } catch (error) {
       const reason = error?.name === 'QuotaExceededError' ? 'Speicher voll.' : 'Bitte Speicher prüfen und erneut versuchen.';
       cameraNotice('Foto nicht gespeichert. ' + reason, 8000);
     } finally {
+      cameraFeed.endSnapshot();
       busyArchive(false);
     }
   }, 1000);
@@ -1567,7 +1666,7 @@ cameraMix.value = prefs.mix ?? 50;
 let suspended = false;
 function discardReference() {
   const lost = referencesLostOnPause(state.mark, automaticAlignment, pointing.alignmentSource);
-  if (lost.mark || markSamples) clearMark();
+  if (lost.mark || markSamples || cancelMarkWait) clearMark();
   if (lost.recognition) resetRecognition();
   if (lost.star) {
     pointing.resetAlignment();

@@ -71,7 +71,7 @@ function paintGround(ctx, camera, width, height, mirrored, night) {
 function paintGrid(ctx, camera, width, height, state, locate, color) {
   const [band, scale] = state.scaleBounds ?? [];
   const left = (scale?.right ?? 0) + 22;
-  const top = (band?.bottom ?? 30) + 12;
+  const top = (band?.bottom ?? state.gridTop ?? 50) + 12;
   const labels = [];
   const horizon = new Path2D();
   const lines = new Path2D();
@@ -90,7 +90,7 @@ function paintGrid(ctx, camera, width, height, state, locate, color) {
     const t = (edge - a) / (b - a);
     const x = previous.x + (point.x - previous.x) * t;
     const y = previous.y + (point.y - previous.y) * t;
-    if (x < 17 || x > width - 18 || y < 14 || y > height - 38 ||
+    if (x < 17 || x > width - 18 - (band ? 0 : state.gridRight ?? 0) || y < 14 || y > height - 38 ||
         (elevation ? y < top + 16 : x < left + 30)) return;
     if (labels.some(label => Math.abs(label.x - x) < 40 && Math.abs(label.y - y) < 17)) return;
     labels.push({ x, y, value: (line.altitude ?? line.azimuth) + '°' });
@@ -172,7 +172,14 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
     if (!inside(point, width, height)) continue;
     const size = Math.max(0, Math.min(5, Math.floor(5.5 - star.magnitude)));
     const color = state.night ? 0 : Math.max(0, Math.min(4, Math.floor(((star.colorIndex ?? .5) + .4) * 2)));
-    ctx.drawImage(sprites, size * 16, color * 16, 16, 16, point.x - 4, point.y - 4, 8, 8);
+    if (state.comparison) {
+      // Leave the actual camera peak visible even at perfect alignment.
+      ctx.strokeStyle = '#910000';
+      ctx.lineWidth = .8;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 3 + size * .5, 0, Math.PI * 2);
+      ctx.stroke();
+    } else ctx.drawImage(sprites, size * 16, color * 16, 16, 16, point.x - 4, point.y - 4, 8, 8);
     if (star.name) labels.push({ ...point, name: star.name });
   }
 
@@ -214,8 +221,8 @@ export function paintStarChart(ctx, frame, camera, width, height, state, ink) {
   for (const object of ringObjects) {
     const point = locate(object.vector);
     if (!inside(point, width, height)) continue;
-    ctx.strokeStyle = state.night ? '#e66' : '#9fe4ff';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = state.comparison ? '#bc0000' : state.night ? '#e66' : '#9fe4ff';
+    ctx.lineWidth = state.comparison ? 1 : 1.5;
     ctx.beginPath();
     ctx.arc(point.x, point.y, 8, 0, Math.PI * 2);
     ctx.stroke();

@@ -8,7 +8,7 @@ function angles(event) {
   return values.every(Number.isFinite) ? values : null;
 }
 
-export function createOrientationSensor({ onState, onCamera, onCompassHint, onFreshness = () => {}, onSample = () => {} }) {
+export function createOrientationSensor({ onState, onCamera, onCompassHint, onFreshness = () => {}, onSample = () => {}, onMotion }) {
   let phase = 'off';
   let generation = 0;
   let attached = false;
@@ -125,12 +125,17 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint, onFr
     scheduleOffset();
   }
 
+  function motion(event) {
+    onMotion?.(event.rotationRate, performance.now());
+  }
+
   function attach() {
     if (attached || document.hidden || (phase !== 'waiting' && phase !== 'active')) return;
     attached = true;
     receivedRelative = false;
     window.addEventListener('deviceorientationabsolute', onAbsolute);
     window.addEventListener('deviceorientation', onRelative);
+    window.addEventListener('devicemotion', motion);
     if (screenOrientation) screenOrientation.addEventListener('change', emitCamera);
     else window.addEventListener('orientationchange', emitCamera);
     if (phase === 'waiting' && !graceElapsed) {
@@ -149,6 +154,7 @@ export function createOrientationSensor({ onState, onCamera, onCompassHint, onFr
     attached = false;
     window.removeEventListener('deviceorientationabsolute', onAbsolute);
     window.removeEventListener('deviceorientation', onRelative);
+    window.removeEventListener('devicemotion', motion);
     if (screenOrientation) screenOrientation.removeEventListener('change', emitCamera);
     else window.removeEventListener('orientationchange', emitCamera);
     if (timeout) remaining = Math.max(0, deadline - performance.now());
